@@ -1,8 +1,3 @@
-credentials <- data.frame(
-  user = c("lab"),
-  password = c("CHANGE_ME")
-)
-
 # Sort numeric-looking factor levels in cluster columns numerically
 # e.g., "1","10","11","2" -> "1","2","3",...,"10","11"
 sort_cluster_levels <- function(obj, col_name) {
@@ -37,7 +32,7 @@ unlink("temp.RDS")
   })
 
   if (isolate(users$count) > 2){ # 1?2?
-    showNotification("このSCALAは他の誰かも使っています。処理が遅い可能性があります。", type='error')
+    showNotification("This SCALA is being used by someone else. Processing may be slow.", type='error')
   }
 
   multip <<- FALSE
@@ -59,14 +54,9 @@ unlink("temp.RDS")
   init_seurat_object_pass <<- 0
   harmonyintegrationCount <<- 0
   scanoramaintegrationCount <<- 0
-  organism <<- 'mouse' #ここで設定しておく
-  # この部分で認証機能を追加
-  result_auth <- secure_server(
-    check_credentials = check_credentials(credentials), # 認証情報
-    timeout = 0 # タイムアウトを無効化
-    )
+  organism <<- 'mouse' # Set here
 
-  # global 変数の消去
+  # Clear global variables
 
   #use_python("/opt/conda39/envs/pyscenic/bin/python")
   source("global.R", local=TRUE)
@@ -97,11 +87,11 @@ unlink("temp.RDS")
   options(shiny.maxRequestSize=50*1024^3) # 10GB
   options(timeout = 0)
 
-# Shiny固有のタイムアウト設定
+# Shiny-specific timeout settings
 options(shiny.sanitize.errors = FALSE)
 options(shiny.fullstacktrace = TRUE)
 
-# HTTPタイムアウトも延長
+# Also extend HTTP timeout
 options(RCurlOptions = list(timeout = 0, 
                            connecttimeout = 300))
 
@@ -120,7 +110,7 @@ options(RCurlOptions = list(timeout = 0,
   # Reactive storage for accumulated RDS files (Server side)
   accumulatedServerFiles <- reactiveValues(files = data.frame(name = character(), datapath = character(), stringsAsFactors = FALSE))
 
-  volumes <- c(Home = '/path/to/sftp-data/SCALA-data/SCALA-download', getVolumes()())
+  volumes <- c(Home = file.path(getwd(), "data"), getVolumes()())
   shinyFileChoose(input, 'localRDSfile', roots = volumes, filetypes=c('rds', 'RDS', 'RData','Rdata','rdata','rda','Rda','Robj','robj','h5Seurat',
     'h5seurat','qs', 'qs2'), session = session)
   shinyFileChoose(input, 'localH5ADfile', roots = volumes, filetypes=c('h5ad', 'H5AD'), session = session)
@@ -153,7 +143,7 @@ options(RCurlOptions = list(timeout = 0,
   shinyFileChoose(input, 'dropletqcBAMfile', roots = volumes, filetypes=c('bam'), session = session)
   shinyFileChoose(input, 'dropletqcGTFfile', roots = volumes, filetypes=c('gtf', 'GTF', 'gtf.gz', 'GTF.gz'), session = session)
 
-  volumes2 <- c(Home = '/path/to/sftp-data/SCALA-data/SCALA-upload', getVolumes()())
+  volumes2 <- c(Home = file.path(getwd(), "output"), getVolumes()())
   shinyFileSave(input, 'saveRDSfile', roots = volumes2,  session = session)
     shinyFileSave(input, 'saveQSfile', roots = volumes2,  session = session)
     shinyFileSave(input, 'saveQS2file', roots = volumes2,  session = session)
@@ -250,16 +240,16 @@ options(RCurlOptions = list(timeout = 0,
 }
 
 
-# Seurat object読み込み後の初期化関数
+# Initialization function after loading Seurat object
 initializeAfterDataLoad <- function(organism = "mouse") {
-  
-  # 1. meta.dataの存在チェック
+
+  # 1. Check for existence of meta.data
   if(is.null(seurat_object@meta.data)) {
     showNotification("meta.data missing.", type='error', duration = 60)
     return(FALSE)
   }
   
-  # 2. UIの更新
+  # 2. Update UI
   tryCatch({
    disableTabsATAC()
     updateMetadata()
@@ -288,8 +278,8 @@ initializeAfterDataLoad <- function(organism = "mouse") {
     updateUmapTypeChoices()
 
     # Update gene name column choices from meta.features
-    # Assay5では@meta.data、Assay(v4)では@meta.featuresを使用
-    # character/factor列のみ（vst統計量等のnumeric列を除外）
+    # Assay5 uses @meta.data, Assay(v4) uses @meta.features
+    # Only character/factor columns (excluding numeric columns such as vst statistics)
     print('updateGeneNameColumn')
     tryCatch({
       assay_obj <- seurat_object@assays[[DefaultAssay(seurat_object)]]
@@ -318,7 +308,7 @@ initializeAfterDataLoad <- function(organism = "mouse") {
       print(paste("Error updating gene name columns:", e))
     })
     
-    # プロットの消去
+    # Clear plots
     cleanAllPlots(F)
     
   }, error = function(e) {
@@ -326,8 +316,8 @@ initializeAfterDataLoad <- function(organism = "mouse") {
     showNotification(paste("Error during UI update: ", e), type = 'error', duration = 200)
   })
   
-  # 3. グローバル変数のリセット
-  # アップロード関連のカウンター
+  # 3. Reset global variables
+  # Upload-related counters
   uploadSeuratRdsConfirmCount <<- 0
   uploadLocalRdsConfirmCount <<- 0
   uploadSeuratAnndataConfirmCount <<- 0
@@ -343,20 +333,20 @@ initializeAfterDataLoad <- function(organism = "mouse") {
   upload10xMultiAddCount <<- 0
   upload10xMultiFolder <<- NULL
   
-  # 重要: init_seurat_object関連のリセット
+  # Important: Reset init_seurat_object-related variables
   init_seurat_object_pass <<- 0
-  init_seurat_object <<- NULL  # 明示的にNULLに設定
-  
-  # 統合カウンター
+  init_seurat_object <<- NULL  # Explicitly set to NULL
+
+  # Integration counters
   harmonyintegrationCount <<- 0
   scanoramaintegrationCount <<- 0
   
-  # 解析関連の変数（追加）
+  # Analysis-related variables (added)
   multip <<- FALSE
   ReductionUse <<- "pca"
   organism <<- organism
-  
-  # プロット関連の変数
+
+  # Plot-related variables
   global_vln <<- NULL
   export_vlnSummary <<- NULL
   export_vlnGene <<- NULL
@@ -377,9 +367,9 @@ initializeAfterDataLoad <- function(organism = "mouse") {
   DE_dotplot <<- NULL
   p_mushroom <<- NULL
   
-  # 5. output$変数のクリア
+  # 5. Clear output$ variables
   tryCatch({
-    # プロット関連のアウトプットをクリア
+    # Clear plot-related outputs
     output$hvgScatter <- NULL
     output$hvgTop10Stats <- NULL
     output$elbowPlotPCA <- NULL
@@ -388,7 +378,7 @@ initializeAfterDataLoad <- function(organism = "mouse") {
     output$PCAheatmap <- NULL
     output$lsiOutput <- NULL
     
-    # クラスタリング関連
+    # Clustering-related
     output$clusterTable <- NULL
     output$clusterBarplot <- NULL
     output$clusterTreeplot <- NULL
@@ -396,10 +386,10 @@ initializeAfterDataLoad <- function(organism = "mouse") {
     output$clusterTableATAC <- NULL
     output$clusterBarplotATAC <- NULL
     
-    # UMAP/tSNE関連
+    # UMAP/tSNE-related
     output$umapPlotATAC <- NULL
-    
-    # マーカー遺伝子関連
+
+    # Marker gene-related
     output$findMarkersTable <- NULL
     output$findMarkersHeatmap <- NULL
     output$findMarkersDotplot <- NULL
@@ -412,14 +402,14 @@ initializeAfterDataLoad <- function(organism = "mouse") {
     output$findMarkersViolinPlotDEG <- NULL
     output$findMarkersVolcanoPlotDEG <- NULL
     
-    # ATAC-seq関連
+    # ATAC-seq-related
     output$findMarkersGenesTableATAC <- NULL
     output$findMarkersGenesHeatmapATAC <- NULL
     output$findMarkersPeaksTableATAC <- NULL
     output$findMarkersPeaksHeatmapATAC <- NULL
     output$findMarkersFeaturePlotATAC <- NULL
     
-    # QC関連
+    # QC-related
     output$nFeatureViolin <- NULL
     output$totalCountsViolin <- NULL
     output$mitoViolin <- NULL
@@ -433,13 +423,13 @@ initializeAfterDataLoad <- function(organism = "mouse") {
     output$filteredGenesCounts <- NULL
     output$filteredCellStats <- NULL
     
-    # ATAC-seq QC関連
+    # ATAC-seq QC-related
     output$TSS_plot <- NULL
     output$nFrag_plot <- NULL
     output$TSS_nFrag_plot <- NULL
     output$CellStatsATAC <- NULL
     
-    # データテーブル関連
+    # Data table-related
     output$my_datatable <- NULL
     output$distTable1 <- NULL
     output$distTable2 <- NULL
@@ -449,33 +439,33 @@ initializeAfterDataLoad <- function(organism = "mouse") {
     output$head_meta <- NULL
     output$table_meta <- NULL
     
-    # Spatial関連
+    # Spatial-related
     output$SpatialPlot <- NULL
     output$spatial_selection_info <- NULL
     output$spatial_plot <- NULL
     output$subset_plot <- NULL
     
-    # Doublet関連
+    # Doublet-related
     output$doubletsInfo <- NULL
     output$doubletsScoreATAC <- NULL
     output$doubletEnrichmentATAC <- NULL
     
-    # Cell cycle関連
+    # Cell cycle-related
     output$cellCyclePCA <- NULL
     output$cellCycleBarplot <- NULL
     
-    # Pathway analysis関連
+    # Pathway analysis-related
     output$gProfilerManhattan <- NULL
     output$gProfilerTable <- NULL
     output$findMotifsTableATAC <- NULL
     output$findMotifsHeatmapATAC <- NULL
     
-    # Annotation関連
+    # Annotation-related
     output$annotateClustersCIPRTable <- NULL
     output$annotateClustersCIPRDotplot <- NULL
     output$annotateClustersUMAPplot <- NULL
     
-    # Trajectory関連
+    # Trajectory-related
     output$trajectoryPseudotimePlot <- NULL
     output$trajectoryText <- NULL
     output$trajectoryPlot <- NULL
@@ -483,7 +473,7 @@ initializeAfterDataLoad <- function(organism = "mouse") {
     output$trajectoryTextATAC <- NULL
     output$trajectoryPseudotimePlotATAC <- NULL
     
-    # Ligand-receptor関連
+    # Ligand-receptor-related
     output$p_best_ligand <- NULL
     output$p_ligand_target_network <- NULL
     output$ligandReceptorFullHeatmap <- NULL
@@ -499,13 +489,13 @@ initializeAfterDataLoad <- function(organism = "mouse") {
     output$nichenet_circos <- NULL
     output$circos_legend <- NULL
     
-    # CellChat関連
+    # CellChat-related
     output$heatmap_g <- NULL
     output$bubble1 <- NULL
     output$bubble2 <- NULL
     output$bubble3 <- NULL
     
-    # GRN関連
+    # GRN-related
     output$grnMatrixRNA <- NULL
     output$grnHeatmapRNA <- NULL
     output$grnMatrixATAC <- NULL
@@ -513,16 +503,16 @@ initializeAfterDataLoad <- function(organism = "mouse") {
     output$grnP2GlinksTable <- NULL
     output$grnMotifTable <- NULL
     
-    # Pseudobulk関連
+    # Pseudobulk-related
     output$bulkcellnum <- NULL
     output$pb_mds <- NULL
     output$MUSCATout <- NULL
     
-    # HTO demultiplexing関連
+    # HTO demultiplexing-related
     output$HTOdemuxPlot <- NULL
     output$demuxmixPlot <- NULL
     
-    # その他
+    # Others
     output$iRECODE_plot <- NULL
     output$staticHeatmap <- NULL
     output$reductionPreview <- NULL
@@ -537,10 +527,10 @@ initializeAfterDataLoad <- function(organism = "mouse") {
     print(paste("Error clearing output variables:", e))
   })
   
-  # 4. percent.mtの計算
+  # 4. Calculate percent.mt
   tryCatch({
     if(is.null(seurat_object@meta.data$percent.mt)) {
-      # マウスとヒトでパターンを変更
+      # Change pattern for mouse and human
       mt_pattern <- ifelse(organism == "mouse", "^mt-", "^MT-")
       seurat_object[["percent.mt"]] <<- PercentageFeatureSet(seurat_object, pattern = mt_pattern)
       
@@ -639,23 +629,23 @@ read_matrix_file <- function(file_path) {
 
 
 check_spatial_data <- function(object) {
-  # 方法1: アッセイ名で確認
+  # Method 1: Check by assay name
    assay_names <- names(object@assays)
   has_spatial_assay <- if(inherits(assay_names, "try-error")) {
     FALSE
   } else {
     any(stringr::str_detect(assay_names, "Spatial"))
   }
-  
-  # 方法2: 画像の存在で確認
+
+  # Method 2: Check for image existence
   has_images <- tryCatch({
     images <- Images(object)
     length(images) > 0
   }, error = function(e) FALSE)
-  
-  # 方法3: 空間座標が取得できるか確認
+
+  # Method 3: Check if spatial coordinates can be retrieved
   has_coords <- tryCatch({
-    # 実際に座標を取得できるか試してみる
+    # Try to actually retrieve coordinates
     if (has_images) {
       for (img in Images(object)) {
         coords <- GetTissueCoordinates(object[[img]])
@@ -836,7 +826,7 @@ observeEvent(input$uploadCountMatrixConfirm, {
       
       seurat_object@meta.data$orig.ident <<- as.factor(metaD$my_project_name)
 
-      # v5ではlayerをjointする
+      # In v5, join the layers
       if (is_assay5(seurat_object)){
         tryCatch({
           seurat_object <<- JoinLayers(seurat_object)
@@ -900,8 +890,8 @@ observeEvent(input$uploadCountMatrixConfirm, {
 
    #     init_seurat_object <<- CreateSeuratObject(counts = testMatrix, project = metaD$my_project_name, min.cells = as.numeric(minimum_cells), min.features = as.numeric(minimum_features))
 
-        seurat_object@meta.data$orig.ident <<- as.factor(metaD$my_project_name) # 名前がtruncateされることがあるので追加
-  #      init_seurat_object@meta.data$orig.ident <<- as.factor(metaD$my_project_name) # 名前がtruncateされることがあるので追加
+        seurat_object@meta.data$orig.ident <<- as.factor(metaD$my_project_name) # Added because names may be truncated
+  #      init_seurat_object@meta.data$orig.ident <<- as.factor(metaD$my_project_name) # Added because names may be truncated
 
         session$sendCustomMessage("handler_startLoader", c("input_loader", 25))
 
@@ -1081,7 +1071,7 @@ observeEvent(input$uploadCountMatrixConfirm, {
           seurat_list <- list()
           for (k in seq_along(prefix_dirs)) {
             d <- Read10X(prefix_dirs[k])
-            # multiplexing対応
+            # Support for multiplexing
             if (is.null(dim(d[]))) {
               s <- CreateSeuratObject(counts = d$'Gene Expression',
                      project = prefix_names[k],
@@ -1099,7 +1089,7 @@ observeEvent(input$uploadCountMatrixConfirm, {
               " (", ncol(s), " cells)"))
           }
 
-          # マージ
+          # Merge
           seurat_object <<- seurat_list[[1]]
           if (length(seurat_list) > 1) {
             seurat_object <<- merge(seurat_object, seurat_list[2:length(seurat_list)])
@@ -1137,24 +1127,24 @@ observeEvent(input$uploadCountMatrixConfirm, {
         seurat_data <- Read10X(user_dir)
         # print(seurat_data)
 
-# muliplexing対応
+# Multiplexing support
 #        tryCatch(
-if (is.null(dim(seurat_data[]))){ # hastagのデータではseurat_data[[1]]にデータが入っており、seurat_data[]はnull seurat_data$'Gene Expression'で判定しようとするとエラーになる
+if (is.null(dim(seurat_data[]))){ # For hashtag data, seurat_data[[1]] contains the data, and seurat_data[] is null; trying to judge with seurat_data$'Gene Expression' causes an error
           seurat_object <<- CreateSeuratObject(counts = seurat_data$'Gene Expression', project = metaD$my_project_name, min.cells = as.numeric(minimum_cells), min.features = as.numeric(minimum_features))
           # print(seurat_object@meta.data$orig.ident )
           showNotification("Multiplexed data")
-          seurat_object@meta.data$orig.ident <<- as.factor(metaD$my_project_name) # 名前がtruncateされることがあるので追加
+          seurat_object@meta.data$orig.ident <<- as.factor(metaD$my_project_name) # Added because name may be truncated
           multip <<- TRUE
 #          }, error = function(e){
         } else {
         print("Non-multiplexed data.")
         multip <<- FALSE
         seurat_object <<- CreateSeuratObject(counts = seurat_data, project = metaD$my_project_name, min.cells = as.numeric(minimum_cells), min.features = as.numeric(minimum_features))
-        seurat_object@meta.data$orig.ident <<- as.factor(metaD$my_project_name) # 名前がtruncateされることがあるので追加
+        seurat_object@meta.data$orig.ident <<- as.factor(metaD$my_project_name) # Added because names may be truncated
         } #)
 
         if (multip) {
-          # HTOアセイを作成（demultiplexingは行わない）
+          # Create HTO assay (demultiplexing is not performed)
           tryCatch({
             hashtag.count <- seurat_data$`Multiplexing Capture`[,colnames(seurat_object[])]
             if (is.null(hashtag.count)) {
@@ -1180,7 +1170,7 @@ if (is.null(dim(seurat_data[]))){ # hastagのデータではseurat_data[[1]]に�
 
 #        init_seurat_object <<- seurat_object
 
-        # v5ではlayerをjointする
+        # For v5, join the layers
         if (is_assay5(seurat_object)){
           tryCatch({
             seurat_object <<- JoinLayers(seurat_object)
@@ -1285,7 +1275,7 @@ print('upload10xMultiFolder')
 print(upload10xMultiFolder)
 start_dir <- c(upload10xMultiFolder, parseDirPath(volumes, input$Multiple10XFolder))
 print(start_dir)
-start_dir <- unique(start_dir) # 重複を除く
+start_dir <- unique(start_dir) # Remove duplicates
 
 upload10xMultiFolder <<- NULL
 
@@ -1301,7 +1291,7 @@ for (x in c(1:length(start_dir))){
     print('barcode_path')
     print(bc_path_list[[x]])
     if (length(bc_path_list[[x]])<2) {
-        # サンプル一つの場合
+        # When there is one sample
         first_path <- bc_path_list[[x]][[1]]
         start_path_part <- strsplit(start_dir[x], '/')[[1]]
         for (j in c(length(start_path_part):1)) {
@@ -1317,10 +1307,10 @@ for (x in c(1:length(start_dir))){
                                             }
             barcode_path <- c(barcode_path, bc_path_list[[x]] )
             data_path <- c(data_path, paste0(start_dir[x],'/',str_replace(first_path, pattern="barcodes.tsv.gz", replacement="") ))
-             }  else { # 2個以上
+             }  else { # Two or more
         first_path <- bc_path_list[[x]][[1]]
         second_path <- bc_path_list[[x]][[2]]
-        # 最初と２番めを比較して、異なる要素を見出す
+        # Compare first and second to find different elements
         first_path_part<- strsplit(first_path, '/')[[1]]
         path_len <- length(first_path_part)
         if (path_len <2) {showNotification("Wrong directory selection", type='error')
@@ -1332,7 +1322,7 @@ for (x in c(1:length(start_dir))){
                 }
             }
 
-        # orig.identの名前のリストを作る
+        # Create a list of names for orig.ident
         for (j in 1:length(bc_path_list[[x]])){
             barcode_path <- c(barcode_path, bc_path_list[[x]][[j]] )
             ident_names <- c(ident_names, strsplit(barcode_path[j], '/')[[1]][ident_name_pos] )
@@ -1343,7 +1333,7 @@ for (x in c(1:length(start_dir))){
 
 }
 
-# ) # elseの最後
+# ) # End of else
 
 if (length(ident_names) != length(barcode_path)) { print('Wrong directory selection')
                                                  return()}
@@ -1361,8 +1351,8 @@ for (i in c(1:length(data_path))) {
 print('read 10x files done')
 
 for (i in c(1:length(data_path))) {
-# multiplexing対応
-    if (length(get(paste(ident_names[i], 'data', sep = '.'))) <= 2) { #データがリストになっているかどうか # single dataの場合はここが遺伝子数になる
+# Multiplexing support
+    if (length(get(paste(ident_names[i], 'data', sep = '.'))) <= 2) { # Whether data is in list format or not # For single data this becomes the number of genes
         showNotification("Multiplexing data")
         for (j in 1:length(get(paste(ident_names[i], 'data', sep = '.')))) {
                 d_name <- paste(ident_names[i], 'data', sep = '.')
@@ -1400,13 +1390,13 @@ for (i in c(1:length(data_path))) {
       print(get(d_name)$'Gene Expression')
       r <- CreateSeuratObject(counts = get(d_name)$'Gene Expression', min.cells = as.numeric(minimum_cells), min.features = as.numeric(minimum_features),
         project = ident_names[i])
-        r@meta.data$orig.ident <- as.factor(ident_names[i]) #_以降が消えるので復元
+        r@meta.data$orig.ident <- as.factor(ident_names[i]) # Restore because underscore and later characters are removed
         hashtag.count <- get(d_name)$`Multiplexing Capture`[,colnames(r[])]
           if (is.null(hashtag.count)) {
                 hashtag.count <- get(d_name)$`Antibody Capture`[,colnames(seurat_object[])]
           }
       hto_filter <- rowSums(hashtag.count) > ncol(hashtag.count) * 0.1
-      if (!any(hto_filter)) hto_filter <- rep(TRUE, nrow(hashtag.count))  # 全行消える場合はフィルタなし
+      if (!any(hto_filter)) hto_filter <- rep(TRUE, nrow(hashtag.count))  # No filtering if all rows would be removed
       r[["HTO"]] <- CreateAssayObject(counts = hashtag.count[hto_filter, , drop = FALSE])
       assign(ident_names[i], r)
       print(ident_names[i])
@@ -1417,14 +1407,14 @@ for (i in c(1:length(data_path))) {
       d_name <- paste(ident_names[i], 'data', sep = '.')
       r <- CreateSeuratObject(counts = get(d_name), min.cells = as.numeric(minimum_cells), min.features = as.numeric(minimum_features),
         project = ident_names[i])
-        r@meta.data$orig.ident <- as.factor(ident_names[i])
+        r@meta.data$orig.ident <- as.factor(ident_names[i]) # Restore because everything after underscore disappears
       assign(ident_names[i], r)
       print(ident_names[i])
       print(get(ident_names[i]))
 
     }}
 
-#これをマージする
+# Merge these
 seurat_object <<- get(ident_names[1])
 if ((length(data_path))>1){
 for (i in c(2:length(data_path))) {
@@ -1432,7 +1422,7 @@ seurat_object <<- merge(seurat_object, get(ident_names[i]))
                        }
 }
 
-# v5ではlayerをjointする
+# For v5, join the layers
         if (is_assay5(seurat_object)){
 tryCatch({
           seurat_object <<- JoinLayers(seurat_object)
@@ -1444,7 +1434,7 @@ tryCatch({
 print(seurat_object)
 print(head(seurat_object@meta.data))
 
-# orig.identをfactorにする
+# Convert orig.ident to factor
 seurat_object@meta.data$orig.ident <<- as.factor(seurat_object@meta.data$orig.ident)
 #init_seurat_object <<- seurat_object
 
@@ -1468,12 +1458,12 @@ seurat_object@meta.data$orig.ident <<- as.factor(seurat_object@meta.data$orig.id
 initializeAfterDataLoad(organism)
 
 
-#QCのセレクションが何故かupdateされない
+# QC selection is not updated for some reason
 updateSelectInput(session, "qcColorBy", choices = names(seurat_object@meta.data), selected = "orig.ident")
 
 
-#QCClusterもここで設定する?
-updateSelectInput(session, "QCCluster", choices = (levels(seurat_object@meta.data[, input$qcColorBy]))) # QC用
+# Should QCCluster also be set here?
+updateSelectInput(session, "QCCluster", choices = (levels(seurat_object@meta.data[, input$qcColorBy]))) # For QC
 
         #update signature text area
         if(organism == "human")
@@ -1483,7 +1473,7 @@ updateSelectInput(session, "QCCluster", choices = (levels(seurat_object@meta.dat
       }, error = function(e) {
         print(paste("Error :  ", e))
       showNotification(paste("Error :  ", e), type = 'error', duration=200)
-        session$sendCustomMessage("handler_alert", "Data Input error. Please, refer to the help pages for input format. いずれかの10xファイルが空の可能性があります。個別に読み込んで確認ください。")
+        session$sendCustomMessage("handler_alert", "Data Input error. Please, refer to the help pages for input format. One of the 10x files may be empty. Load and check them individually.")
       }, finally = { # with or without error
         removeModal()
         session$sendCustomMessage("handler_startLoader", c("input_loader", 100))
@@ -1509,41 +1499,41 @@ library(DropletUtils)
   print("=== Starting EmptyDrops filtering ===")
   print(paste0("Original object: ", ncol(seurat_object), " cells"))
   
-  # 1. RNAアッセイのカウントマトリックスを取得
+  # 1. Get count matrix from RNA assay
   rna_counts <- GetAssayData(seurat_object, assay = "RNA", layer = "counts")
-  print(paste0("RNA matrix dimensions: ", paste(dim(rna_counts), collapse = " x ")))  # 修正
-  
-  # 2. EmptyDropsの実行
+  print(paste0("RNA matrix dimensions: ", paste(dim(rna_counts), collapse = " x ")))  # Fixed
+
+  # 2. Run EmptyDrops
   print("Running EmptyDrops...")
   set.seed(seed)
-  e.out <- emptyDrops(rna_counts, 
-                     lower = lower_umi, 
+  e.out <- emptyDrops(rna_counts,
+                     lower = lower_umi,
                      niters = niters)
-  
-  # 3. 結果の要約
+
+  # 3. Summary of results
  # print("EmptyDrops results:")
   print(paste0("Total barcodes tested:", length(e.out$FDR)))
-  print(paste0("Barcodes with FDR <= ", fdr_threshold, ": ", 
+  print(paste0("Barcodes with FDR <= ", fdr_threshold, ": ",
       sum(e.out$FDR <= fdr_threshold, na.rm = TRUE)))
   print(paste0("NA values (low UMI):", sum(is.na(e.out$FDR))))
-  
-  # 4. 細胞の選択
+
+  # 4. Cell selection
   is.cell <- e.out$FDR <= fdr_threshold
   is.cell[is.na(is.cell)] <- FALSE
-  
-  # 選択された細胞のバーコード
+
+  # Barcodes of selected cells
   selected_cells <- colnames(rna_counts)[is.cell]
   print(paste0("Cells selected:", length(selected_cells)))
-  
-  # 5. EmptyDropsの結果をメタデータに追加（フィルタリング前）
+
+  # 5. Add EmptyDrops results to metadata (before filtering)
   #seurat_object$emptydrops_fdr <- e.out$FDR
   #seurat_object$emptydrops_total_umi <- e.out$Total
   #seurat_object$emptydrops_is_cell <- is.cell
-  
-  # 6. Seuratオブジェクトをサブセット（すべてのアッセイが自動的に一致）
+
+  # 6. Subset Seurat object (all assays automatically match)
   seurat_object <<- subset(seurat_object, cells = selected_cells)
-  
-  # 7. フィルタリング統計を表示
+
+  # 7. Display filtering statistics
   print("=== Filtering summary ===")
   print(paste0("Cells before:", prior_cells))
   print(paste0("Cells after:", ncol(seurat_object)))
@@ -1587,8 +1577,8 @@ library(DropletUtils)
         seurat_object <<- CreateSeuratObject(counts = seurat_data, project = metaD$my_project_name, min.cells = as.numeric(minimum_cells), min.features = as.numeric(minimum_features))
 
 #        init_seurat_object <<- CreateSeuratObject(counts = seurat_data, project = metaD$my_project_name, min.cells = as.numeric(minimum_cells), min.features = as.numeric(minimum_features))
-        seurat_object@meta.data$orig.ident <<- as.factor(metaD$my_project_name) # 名前がtruncateされることがあるので追加
-#        init_seurat_object@meta.data$orig.ident <<- as.factor(metaD$my_project_name) # 名前がtruncateされることがあるので追加
+        seurat_object@meta.data$orig.ident <<- as.factor(metaD$my_project_name) # Added because names may be truncated
+#        init_seurat_object@meta.data$orig.ident <<- as.factor(metaD$my_project_name) # Added because names may be truncated
 
         session$sendCustomMessage("handler_startLoader", c("input_loader", 25))
 
@@ -1944,9 +1934,9 @@ library(DropletUtils)
 
                       j=j+1
                     }
-                     uploaded_file_number <- j - 1 # file数
+                     uploaded_file_number <- j - 1 # Number of files
 
-             # mergeのときに同じ名前があるエラーが出るため、予め細胞名を修正する
+             # Fix cell names beforehand to avoid errors when merging due to duplicate names
               for (i in 1:uploaded_file_number ) {
               cell_names <- colnames(MultiSeurat_data[[i]])
               new_cell_names <- paste0(ident_names[i], '_', cell_names)
@@ -1977,10 +1967,10 @@ if (length(file_selected$datapath)  == 1) {
             print("DEBUG: 'Gene Expression' NOT found in seurat_data names!")
           }
         }
-        # muliplexing対応
+        # Multiplexing support
         tryCatch(
           {seurat_object <<- CreateSeuratObject(counts = seurat_data$`Gene Expression`, project = metaD$my_project_name, min.cells = as.numeric(minimum_cells), min.features = as.numeric(minimum_features))
-            seurat_object@meta.data$orig.ident <<- as.factor(metaD$my_project_name) # 名前がtruncateされることがあるので追加
+            seurat_object@meta.data$orig.ident <<- as.factor(metaD$my_project_name) # Added because names may be truncated
           multip <<- TRUE
           print("DEBUG: CreateSeuratObject with Gene Expression SUCCESS")
           }, error = function(e){
@@ -1988,7 +1978,7 @@ if (length(file_selected$datapath)  == 1) {
         print("Non-multiplexing data.")
         multip <<- FALSE
         seurat_object <<- CreateSeuratObject(counts = seurat_data, project = metaD$my_project_name, min.cells = as.numeric(minimum_cells), min.features = as.numeric(minimum_features))
-        seurat_object@meta.data$orig.ident <<- as.factor(metaD$my_project_name) # 名前がtruncateされることがあるので追加
+        seurat_object@meta.data$orig.ident <<- as.factor(metaD$my_project_name) # Added because names may be truncated
         })
 
         # Add CellBender latents to meta.data (if available from hdf5r fallback)
@@ -2019,13 +2009,13 @@ if (length(file_selected$datapath)  == 1) {
             multip <<- FALSE})
 
         for (i in 1:uploaded_file_number ) {
-        # muliplexing対応
+        # Multiplexing support
             if (multip){
                 MultiSeurat[[i]] <- CreateSeuratObject(counts = MultiSeurat_data[[i]]$`Gene Expression`, project = ident_names[i], min.cells = as.numeric(minimum_cells), min.features = as.numeric(minimum_features))
-                MultiSeurat[[i]]@meta.data$orig.ident <- as.factor(ident_names[i]) # 名前がtruncateされることがあるので追加
+                MultiSeurat[[i]]@meta.data$orig.ident <- as.factor(ident_names[i]) # Added because names may be truncated
                 } else {
                 MultiSeurat[[i]] <- CreateSeuratObject(counts = MultiSeurat_data[[i]], project = ident_names[i], min.cells = as.numeric(minimum_cells), min.features = as.numeric(minimum_features))
-                MultiSeurat[[i]]@meta.data$orig.ident <- as.factor(ident_names[i]) # 名前がtruncateされることがあるので追加
+                MultiSeurat[[i]]@meta.data$orig.ident <- as.factor(ident_names[i]) # Added because names may be truncated
                 }
             }
           seurat_object <<- MultiSeurat[[1]]
@@ -2034,7 +2024,7 @@ if (length(file_selected$datapath)  == 1) {
                    }
         }
 
-    # v5ではlayerをjointする
+    # In v5, join the layers
         if (is_assay5(seurat_object)){
 tryCatch({
           seurat_object <<- JoinLayers(seurat_object)
@@ -2047,7 +2037,7 @@ tryCatch({
         print(multip)
 
         if (multip) {
-          # HTOアセイを作成（demultiplexingは行わない）
+          # Create HTO assay (demultiplexing is not performed)
           tryCatch({
             hashtag.count <- seurat_data$`Multiplexing Capture`[,colnames(seurat_object[])]
             if (is.null(hashtag.count)) {
@@ -2093,11 +2083,11 @@ tryCatch({
 initializeAfterDataLoad(organism)
 
 
-        #QCのセレクションが何故かupdateされない
+        # QC selection is not updated for some reason
 updateSelectInput(session, "qcColorBy", choices = names(seurat_object@meta.data), selected = "orig.ident")
 
-#QCClusterもここで設定する?
-updateSelectInput(session, "QCCluster", choices = (levels(seurat_object@meta.data[, input$qcColorBy]))) # QC用
+# Should QCCluster also be set here?
+updateSelectInput(session, "QCCluster", choices = (levels(seurat_object@meta.data[, input$qcColorBy]))) # For QC
         #update signature text area
         if(organism == "human")
           updateTextAreaInput(session, inputId="findMarkersSignatureMembers", placeholder = "PRG4\nTSPAN15\nCOL22A1\nHTRA4")
@@ -2138,7 +2128,7 @@ observeEvent(input$uploadSeuratRdsConfirm, {
 
           # Check if file is uploaded
           if (is.null(input$uploadRdsFile)) {
-            stop("ファイルが選択されていません。RDS/qs/qs2/RData/rda/Robj/h5Seurat ファイルを選択してください。")
+            stop("No file selected. Please select an RDS/qs/qs2/RData/rda/Robj/h5Seurat file.")
           }
 
           showNotification("Uploading from your PC.")
@@ -2170,7 +2160,7 @@ observeEvent(input$uploadSeuratRdsConfirm, {
             seurat_object <<- qs_read(input$uploadRdsFile$datapath, nthreads=4)
           }
 
-# 古いSeuratオブジェクトの場合、UpdateSeuratObjectで変換
+# For old Seurat objects, convert with UpdateSeuratObject
 tryCatch({
   obj_version <- seurat_object@version
   if (is.null(obj_version) || obj_version < package_version("5.0.0")) {
@@ -2184,7 +2174,7 @@ tryCatch({
   showNotification("Seurat object updated.", type = "message", duration = 5)
 })
 
-# v5ではlayerをjointする
+# For v5, join the layers
 if (is_assay5(seurat_object)){
 tryCatch({
           seurat_object <<- JoinLayers(seurat_object)
@@ -2194,10 +2184,10 @@ tryCatch({
 })
 }
 
-        # 小数を含むかどうかを判定する。
+        # Determine whether it contains decimals.
         if (is_sparse_matrix_contains_decimal(seurat_object@assays[[DefaultAssay(seurat_object)]]$counts, threshold = 0.1)){
 
-        	showNotification("カウントデータが小数を含みます。SoupX等で処理していない場合はnormalized dataに置き換わっている可能性があります。データの見直しを。", type = 'error', duration = 200)
+        	showNotification("Count data contains decimals. If not processed with SoupX, etc., it may have been replaced with normalized data. Please review the data.", type = 'error', duration = 200)
         }
 
 seurat_object_read()
@@ -2206,8 +2196,8 @@ initializeAfterDataLoad(organism)
 
         }, error = function(e) {
           print(paste("Error :  ", e))
-          showNotification(paste("エラー: ", e$message), type = 'error', duration = 200)
-          session$sendCustomMessage("handler_alert", "Data Input error. ファイルが選択されていない、または読み込めませんでした。")
+          showNotification(paste("Error: ", e$message), type = 'error', duration = 200)
+          session$sendCustomMessage("handler_alert", "Data Input error. No file was selected or file could not be loaded.")
         }, finally = {
           removeModal()
           session$sendCustomMessage("handler_finishLoader", "input_loader")
@@ -2236,7 +2226,7 @@ observeEvent(input$uploadLocalRdsConfirm, {
 
                     # Check if file is selected
                     if (nrow(file_selected) == 0) {
-                      stop("ファイルが選択されていません。サーバー上のRDS/qs/qs2ファイルを選択してください。")
+                      stop("No file selected. Please select an RDS/qs/qs2 file on the server.")
                     }
 
                     print(as.character(file_selected$datapath))
@@ -2267,7 +2257,7 @@ observeEvent(input$uploadLocalRdsConfirm, {
                             }
 print("===============")
 
-# 古いSeuratオブジェクトの場合、UpdateSeuratObjectで変換
+# For old Seurat objects, convert with UpdateSeuratObject
 tryCatch({
   obj_version <- seurat_object@version
   if (is.null(obj_version) || obj_version < package_version("5.0.0")) {
@@ -2288,7 +2278,7 @@ tryCatch({
   showNotification("Seurat object print error, but data may still be usable.", type = "warning")
 })
 
-# v5ではlayerをjointする
+# For v5, join the layers
         if (is_assay5(seurat_object)){
 tryCatch({
           seurat_object <<- JoinLayers(seurat_object)
@@ -2298,10 +2288,10 @@ tryCatch({
 })
 }
 
-        # 少数を含むかどうかを判定する。
+        # Determine whether it contains decimals.
         if (is_sparse_matrix_contains_decimal(seurat_object@assays[[DefaultAssay(seurat_object)]]$counts, threshold = 0.1)){
 
-        	showNotification("カウントデータが少数を含みます。normalize dataに置き換わっている可能性があります。データの見直しを。", type = 'error', duration = 200)
+        	showNotification("Count data contains decimals. It may have been replaced with normalized data. Please review the data.", type = 'error', duration = 200)
         }
 
 seurat_object_read()
@@ -2310,8 +2300,8 @@ initializeAfterDataLoad(organism)
 
         }, error = function(e) {
           print(paste("Error :  ", e))
-          showNotification(paste("エラー: ", e$message), type = 'error', duration = 200)
-          session$sendCustomMessage("handler_alert", "Data Input error. ファイルが選択されていない、または読み込めませんでした。")
+          showNotification(paste("Error: ", e$message), type = 'error', duration = 200)
+          session$sendCustomMessage("handler_alert", "Data Input error. No file was selected or file could not be loaded.")
         }, finally = {
           removeModal()
           session$sendCustomMessage("handler_finishLoader", "input_loader")
@@ -2322,14 +2312,14 @@ initializeAfterDataLoad(organism)
 seurat_object_read <- function() {
      tryCatch({
       print("seurat_object_read function------------------")
-        # single cell experimentへの対応
+        # Support for single cell experiment
         if (data.class(seurat_object) == "SingleCellExperiment") {
           showNotification("Converting SingleCellExperiment to Seurat object...")
           seurat_object <<- as.Seurat(seurat_object)
    #       print(seurat_object)
         }
 
-        # characterをfactor型へ 50種類以上あるときはcharacterのまま
+        # Convert character to factor type; if 50 or more types, keep as character
         if (!is.null(seurat_object@meta.data)){
           print("Change meta.data to factor")
           tryCatch({
@@ -2340,10 +2330,10 @@ seurat_object_read <- function() {
         }
 
         if (!is.null(seurat_object@meta.data$orig.ident)){
-                #orig.identをファクターに
+                # Convert orig.ident to factor
         seurat_object@meta.data$orig.ident <<- factor(seurat_object@meta.data$orig.ident)
         } else {
-        showNotification("orig.ident欠損。すべて0に設定。orig.ident is missing. All values set to 0. You may copy the appropriate identity to orig.ident on UTILITY OPTIONs.", type='error', duration = 120)
+        showNotification("orig.ident missing. All values set to 0. You may copy the appropriate identity to orig.ident on UTILITY OPTIONs.", type='error', duration = 120)
         seurat_object@meta.data$orig.ident <<- factor(0)
         cat("1--------------")
          updateMetadata()
@@ -2374,24 +2364,24 @@ if (length(seurat_object[[DefaultAssay(seurat_object)]]$counts) == length(seurat
     #      if (sum(seurat_object[[DefaultAssay(seurat_object)]]$counts[1:10,1:100]) == sum(seurat_object[[DefaultAssay(seurat_object)]]$data[1:10,1:100])){
 
         if (input$seuratdecimal) {
-          showNotification("カウントデータが小数を含みます。normalized dataに置き換わっている可能性が高いため、再検討を。", type='error', duration = 60)
+          showNotification("Count data contains decimals. It is likely that it has been replaced with normalized data, so please reconsider.", type='error', duration = 60)
         } else {
           seurat_object[[DefaultAssay(seurat_object)]]$counts <<- matrix(NA, nrow=0, ncol=0)
-          showNotification("カウントデータが小数を含み、normalized dataに置き換わっている可能性が高いため、カウントデータを削除します。", type='error', duration = 60)
-          showNotification("小数を含むデータの場合は、Counts include decimalをチェックして再度ロードしてください。", type='error', duration = 120)
+          showNotification("Count data contains decimals and is likely replaced with normalized data, so the count data will be deleted.", type='error', duration = 60)
+          showNotification("For data containing decimals, check 'Counts include decimal' and reload.", type='error', duration = 120)
 
         }
         }}
   } else {
-        # counts = dataのときにcountsを削除
+        # Delete counts when counts = data
         if (length(seurat_object[[DefaultAssay(seurat_object)]]$counts) == length(seurat_object[[DefaultAssay(seurat_object)]]$data) ){
 	        if (is_sparse_matrix_contains_decimal(seurat_object@assays[[DefaultAssay(seurat_object)]]$counts, threshold = 0.1)){
          if (input$seuratdecimal) {
-          showNotification("カウントデータが小数を含みます。normalized dataに置き換わっている可能性が高いため、再検討を。", type='error', duration = 60)
+          showNotification("Count data contains decimals. It is likely that it has been replaced with normalized data, so please reconsider.", type='error', duration = 60)
         } else {
            seurat_object[[DefaultAssay(seurat_object)]]$counts <<- matrix(NA, nrow=0, ncol=0)
-        showNotification("カウントデータが小数を含み、normalized dataに置き換わっている可能性が高いため、カウントデータを削除します。", type='error', duration = 60)
-        showNotification("小数を含むデータの場合は、Counts include decimalをチェックして再度ロードしてください。", type='error', duration = 120)
+        showNotification("Count data contains decimals and is likely replaced with normalized data, so the count data will be deleted.", type='error', duration = 60)
+        showNotification("For data containing decimals, check 'Counts include decimal' and reload.", type='error', duration = 120)
           }}
         }
   }
@@ -2436,12 +2426,12 @@ cat("3--------------")
           updateInputLRclusters()
           updateUmapTypeChoices()
 
-          #プロットの消去
+          # Clear plots
 cleanAllPlots(F)
 
           session$sendCustomMessage("handler_startLoader", c("input_loader", 70))
 
-# global 変数のリセット
+# Reset global variables
   uploadSeuratRdsConfirmCount <<- 0
   uploadLocalRdsConfirmCount <<- 0
   uploadSeuratAnndataConfirmCount <<- 0
@@ -2481,7 +2471,7 @@ DE_dotplot<<- NULL
 tryCatch({
           if(is.null(seurat_object@meta.data$percent.mt))
           {
-            #calculate percent.mt and enable
+            # Calculate percent.mt and enable
             if(organism == "mouse")
             {
               seurat_object[["percent.mt"]] <<- PercentageFeatureSet(seurat_object, pattern = "^mt-")
@@ -2501,7 +2491,7 @@ tryCatch({
 #        init_seurat_object <<- seurat_object
           session$sendCustomMessage("handler_enableTabs", c("sidebarMenu"," FILE", " UTILITY IDENTITY & ASSAY", " UTILITY CLUSTER", " UTILITY DATA MANIPULATION", " SEURAT OBJECT STRUCTURE", " CLUSTERING", " UMAP etc"," QUALITY CONTROL", " DATA NORMALIZATION\n& SCALING", " PCA/LSI", " GENE REGULATORY NETWORK\nANALYSIS"))
 
-          #sceなどでRNAがないとき
+          # When RNA is not present in SCE, etc.
           if (DefaultAssay(seurat_object) != "RNA"){
             showNotification("RNA is not the default assay.")
              session$sendCustomMessage("handler_enableTabs", c("sidebarMenu", " PCA/LSI", " UMAP etc",  " CLUSTERING",
@@ -2511,7 +2501,7 @@ tryCatch({
 
  if (check_spatial_data(seurat_object)){session$sendCustomMessage("handler_enableTabs", c("sidebarMenu", " SPATIAL"))}
 
-          #CHECK @data, VariableFeatures, @scale.data
+          # CHECK @data, VariableFeatures, @scale.data
           if( !is.null(seurat_object[[DefaultAssay(seurat_object)]]$data) & (length(VariableFeatures(seurat_object)) != 0) & !is.null(seurat_object[[DefaultAssay(seurat_object)]]$scale.data) & !is.null(seurat_object@assays$SCT))
           {
             print("No normalization data")
@@ -2651,7 +2641,7 @@ tryCatch({
           }
 
           #CHECK $seurat_clusters
-          # cell.identがある場合を追加
+          # Added for when cell.ident exists
 
           print('check seurat clusters')
 
@@ -2697,7 +2687,7 @@ meta_data <-  names(seurat_object@meta.data)
           print(paste("Error :  ", e))
       showNotification(paste("Error :  ", e), type = 'error', duration=200)
           session$sendCustomMessage("handler_alert", "Data Input error. Please, refer to the help pages for input format.")
-          showNotification("カウントデータが見える場合は解析可能", type='error')
+          showNotification("Analysis is possible if count data is visible", type='error')
       }, finally = { # with or without error
           removeModal()
           session$sendCustomMessage("handler_startLoader", c("input_loader", 100))
@@ -2709,50 +2699,50 @@ meta_data <-  names(seurat_object@meta.data)
 }
 
 
-#追加=========Anndata=============
+# Add=========Anndata=============
 
   # H5AD Structure Help Modal
   observeEvent(input$h5adStructureHelp, {
     showModal(modalDialog(
-      title = "H5ADファイル構造オプションについて",
+      title = "About H5AD file structure options",
       tags$div(
-        tags$h4("h5adファイルのデータ構造"),
-        tags$p("h5ad (AnnData) ファイルには複数の場所にデータが格納されている可能性があります："),
+        tags$h4("H5AD file data structure"),
+        tags$p("H5AD (AnnData) files may store data in multiple locations:"),
         tags$ul(
-          tags$li(tags$strong("adata.X"), " - メインのデータマトリックス（カウントまたは正規化済みデータ）"),
-          tags$li(tags$strong("adata.raw.X"), " - 生のカウントデータ（存在する場合）"),
-          tags$li(tags$strong("adata.layers['counts']"), " - カウントデータ（layersに格納されている場合）")
+          tags$li(tags$strong("adata.X"), " - Main data matrix (count or normalized data)"),
+          tags$li(tags$strong("adata.raw.X"), " - Raw count data (if exists)"),
+          tags$li(tags$strong("adata.layers['counts']"), " - Count data (if stored in layers)")
         ),
         tags$hr(),
-        tags$h4("オプションの説明"),
+        tags$h4("Option description"),
         tags$h5(tags$strong("Load X as counts")),
-        tags$p("h5adファイルの読み込み方法を選択します："),
+        tags$p("Select how to load the h5ad file:"),
         tags$ul(
-          tags$li(tags$strong("チェックなし（デフォルト）:"),
+          tags$li(tags$strong("Unchecked (default):"),
             tags$ul(
-              tags$li("adata.X → ", tags$strong("data"), " スロット"),
-              tags$li("adata.layers['counts'] が存在 → ", tags$strong("counts"), " スロット"),
-              tags$li("layers['counts']がなく、adata.raw.X が存在 → ", tags$strong("counts"), " スロット"),
-              tags$li("どちらもない場合 → counts は ", tags$strong("空"), "（dataのみ）")
+              tags$li("adata.X → ", tags$strong("data"), " slot"),
+              tags$li("If adata.layers['counts'] exists → ", tags$strong("counts"), " slot"),
+              tags$li("If no layers['counts'] but adata.raw.X exists → ", tags$strong("counts"), " slot"),
+              tags$li("If neither exists → counts is ", tags$strong("empty"), " (data only)")
             )
           ),
-          tags$li(tags$strong("チェックあり:"),
+          tags$li(tags$strong("Checked:"),
             tags$ul(
-              tags$li("adata.X → ", tags$strong("counts"), " スロット（dataはcountsのコピー）"),
-              tags$li("正規化前のカウントデータがXに格納されているファイルで使用")
+              tags$li("adata.X → ", tags$strong("counts"), " slot (data is copy of counts)"),
+              tags$li("Use for files where unnormalized count data is stored in X")
             )
           )
         ),
         tags$hr(),
-        tags$h4("データ変換のまとめ"),
+        tags$h4("Data conversion summary"),
         tags$table(class = "table table-bordered table-sm",
           tags$thead(
             tags$tr(
               tags$th("Load X as counts"),
               tags$th("layers['counts']"),
               tags$th("raw.X"),
-              tags$th("counts スロット"),
-              tags$th("data スロット")
+              tags$th("counts slot"),
+              tags$th("data slot")
             )
           ),
           tags$tbody(
@@ -2761,42 +2751,42 @@ meta_data <-  names(seurat_object@meta.data)
               tags$td("-"),
               tags$td("-"),
               tags$td(tags$strong("X")),
-              tags$td("X (コピー)")
+              tags$td("X (copy)")
             ),
             tags$tr(
               tags$td("OFF"),
-              tags$td("あり"),
+              tags$td("exists"),
               tags$td("-"),
               tags$td(tags$strong("layers['counts']")),
               tags$td("X")
             ),
             tags$tr(
               tags$td("OFF"),
-              tags$td("なし"),
-              tags$td("あり"),
+              tags$td("none"),
+              tags$td("exists"),
               tags$td(tags$strong("raw.X")),
               tags$td("X")
             ),
             tags$tr(
               tags$td("OFF"),
-              tags$td("なし"),
-              tags$td("なし"),
+              tags$td("none"),
+              tags$td("none"),
               tags$td(tags$em("NULL")),
               tags$td("X")
             )
           )
         ),
         tags$hr(),
-        tags$h4("推奨設定"),
+        tags$h4("Recommended settings"),
         tags$ul(
-          tags$li(tags$strong("Scanpyで解析済みのファイル:"), " デフォルト（チェックなし）で読み込み。",
-                  "通常、layers['counts']またはraw.Xにカウントデータが保存されています。"),
-          tags$li(tags$strong("カウントのみのファイル:"), " 「Load X as counts」をチェック。"),
-          tags$li(tags$strong("正規化済みデータのみ:"), " デフォルトで読み込み（countsはNULLになります）。")
+          tags$li(tags$strong("Files analyzed with Scanpy:"), " Load with default (unchecked).",
+                  "Normally count data is stored in layers['counts'] or raw.X."),
+          tags$li(tags$strong("Count-only files:"), " Check 'Load X as counts'."),
+          tags$li(tags$strong("Normalized data only:"), " Load with default (counts becomes NULL).")
         )
       ),
       easyClose = TRUE,
-      footer = modalButton("閉じる"),
+      footer = modalButton("Close"),
       size = "l"
     ))
   })
@@ -2841,7 +2831,7 @@ meta_data <-  names(seurat_object@meta.data)
           withProgress(message = 'This may take several minutes',{
             #sceasy::convertFormat(as.character(file_selected$datapath), from="anndata", to="seurat",
            #   main_layer = input$slotinh5ad, outFile='temp.RDS')
-             anndata2seurat(as.character(file_selected$datapath), main_layer = input$slotinh5ad, outFile='temp.RDS', x_to_counts = input$h5adXtoCounts) # _から-への変換でdupliatesができることへの対応で関数を修正した
+             anndata2seurat(as.character(file_selected$datapath), main_layer = input$slotinh5ad, outFile='temp.RDS', x_to_counts = input$h5adXtoCounts) # Function modified to handle duplicates created by underscore to hyphen conversion
           })
           } else  {return()}
         }
@@ -2851,7 +2841,7 @@ meta_data <-  names(seurat_object@meta.data)
         # Warning if X was loaded as counts
         if (input$h5adXtoCounts) {
           showNotification(
-            HTML("現在 data slot には counts と同じデータが入っています。<br>解析を進める前に <b>NormalizeData</b> を実行してください。"),
+            HTML("Currently the data slot contains the same data as counts.<br>Please run <b>NormalizeData</b> before proceeding with the analysis."),
             type = "warning",
             duration = 30
           )
@@ -2863,11 +2853,11 @@ meta_data <-  names(seurat_object@meta.data)
           seurat_object@meta.data[]  <<- lapply(seurat_object@meta.data, function(x) {if((length(levels(as.factor(x))) < 50) ) {as.factor(x)
             } else { x } })
         }
-                #orig.identをファクターに
+                # Convert orig.ident to factor
         if (!is.null(seurat_object@meta.data$orig.ident)){
         seurat_object@meta.data$orig.ident <<- factor(seurat_object@meta.data$orig.ident)
         } else {
-        showNotification("orig.ident欠損。orig.ident is missing. All values set to 0. You may copy the appropriate identity to orig.ident on UTILITY OPTIONs.", type='error', duration = 120)
+        showNotification("orig.ident missing. All values set to 0. You may copy the appropriate identity to orig.ident on UTILITY OPTIONs.", type='error', duration = 120)
         seurat_object@meta.data$orig.ident <<- factor(0)
         }
 
@@ -2899,7 +2889,7 @@ meta_data <-  names(seurat_object@meta.data)
         else
         {
 
-          # metadataでnFeature_RNA, nCount_RNAの名前が違う場合に対応
+          # Handle cases where nFeature_RNA and nCount_RNA names differ in metadata
 
         if ( "nFeatures_RNA" %in% colnames(seurat_object@meta.data) ) {
             colnames(seurat_object@meta.data)[colnames(seurat_object@meta.data) == "nFeatures_RNA"] <<-"nFeature_RNA"
@@ -2945,7 +2935,7 @@ tryCatch({
           #CHECK percent.mt
           if(is.null(seurat_object@meta.data$percent.mt))
           {
-            #calculate percent.mt and enable
+            # Calculate percent.mt and enable
             if(organism == "mouse")
             {
               seurat_object[["percent.mt"]] <<- PercentageFeatureSet(seurat_object, pattern = "^mt-")
@@ -2965,7 +2955,7 @@ tryCatch({
 
 
 
-          # 変数の初期化
+          # Initialize variables
           initializeAfterDataLoad(organism)
           session$sendCustomMessage("handler_enableTabs", c("sidebarMenu"," FILE", " UTILITY IDENTITY & ASSAY", 
             " UTILITY CLUSTER", " UTILITY DATA MANIPULATION", " SEURAT OBJECT STRUCTURE", " CLUSTERING", 
@@ -3022,7 +3012,7 @@ tryCatch({
                 cat("\nTop10 varibale features:", c(top10hvgs[1:10]))
               })
             #--End Rendering
-          }  #CHECK @data, VariableFeatures, @scale.dataのおわり
+          }  #CHECK @data, VariableFeatures, @scale.data end
 
           print('Checked variable features..')
 
@@ -3097,9 +3087,9 @@ tryCatch({
             #--End rendering
             #CHECK $seurat@reductions
             updateUmapTypeChoices(names(seurat_object@reductions))
-          } # PCA reduction checkの終わり
+          } # End of PCA reduction check
 
-          if ( !is.null(seurat_object@reductions$mnn)) #mnnがあるときはこちらを使う
+          if ( !is.null(seurat_object@reductions$mnn)) # Use this when mnn exists
             {
                ReductionUse <<- 'mnn'
             }
@@ -3111,7 +3101,7 @@ tryCatch({
             shinyjs::show("dim_red3_loader")
            updateUmapTypeChoices(names(seurat_object@reductions))
           }
-          # cell.identがある場合を追加
+          # Added for when cell.ident exists
           print('check seurat clusters')
 meta_data <-  names(seurat_object@meta.data)
 
@@ -3150,7 +3140,7 @@ meta_data <-  names(seurat_object@meta.data)
           print(paste("Error :  ", e))
       showNotification(paste("Error :  ", e), type = 'error', duration=200)
           session$sendCustomMessage("handler_alert", "Data Input error. Please, refer to the help pages for input format.")
-          showNotification("カウントデータが見える場合は解析可能", type='error')
+          showNotification("Analysis is possible if count data is visible", type='error')
             session$sendCustomMessage("handler_enableTabs", c("sidebarMenu", ' FILE', " UMAP etc"," LIGAND - RECEPTOR\nANALYSIS", " FEATURE INSPECTION", " MARKERS' IDENTIFICATION", " DEG ANALYSIS", " PSEUDOBULK",
               " GENE SET SCORE",  " CELL CYCLE PHASE ANALYSIS", " DOUBLETS' DETECTION"," TRAJECTORY ANALYSIS", " CLUSTERS' ANNOTATION"))
 
@@ -3288,12 +3278,12 @@ meta_data <-  names(seurat_object@meta.data)
           }
 
           # Update meta.features with gene.symbol column
-          # gene.symbolには元の遺伝子名（重複を含む、_あり）を保存（aggregate用）
-          # rownames は "-" 版（Seurat互換）
+          # gene.symbol stores original gene names (including duplicates, with underscore) for aggregation
+          # rownames are "-" version (Seurat compatible)
           assay4_obj@meta.features <- data.frame(
-            orig.gene.symbol = gene_symbols,  # 元の遺伝子名（重複を含む、_あり）
-            gene.symbol = gene_symbols,       # aggregateで使用（_あり）
-            row.names = gene_symbols_rownames # rownames（-版、Seurat互換）
+            orig.gene.symbol = gene_symbols,  # Original gene names (including duplicates, with underscore)
+            gene.symbol = gene_symbols,       # Used for aggregation (with underscore)
+            row.names = gene_symbols_rownames # rownames (-version, Seurat compatible)
           )
           message("  Updated meta.features")
           message(paste("  gene.symbol sample (for aggregate):", paste(head(gene_symbols, 3), collapse = ", ")))
@@ -3329,12 +3319,12 @@ meta_data <-  names(seurat_object@meta.data)
         }
 
         # Update meta.features
-        # gene.symbolには元の遺伝子名（重複を含む、_あり）を保存（aggregate用）
-        # rownames は "-" 版（Seurat互換）
+        # gene.symbol stores the original gene names (including duplicates, with underscores) (for aggregate)
+        # rownames are the "-" version (Seurat-compatible)
         seurat_object@assays[[assay_name]]@meta.features <<- data.frame(
-          orig.gene.symbol = gene_symbols,  # 元の遺伝子名（重複を含む、_あり）
-          gene.symbol = gene_symbols,       # aggregateで使用（_あり）
-          row.names = gene_symbols_rownames # rownames（-版、Seurat互換）
+          orig.gene.symbol = gene_symbols,  # original gene names (including duplicates, with underscores)
+          gene.symbol = gene_symbols,       # Use in aggregate (with underscores)
+          row.names = gene_symbols_rownames # rownames (- version, Seurat-compatible)
         )
         message("  Updated meta.features")
         message(paste("  gene.symbol sample (for aggregate):", paste(head(gene_symbols, 3), collapse = ", ")))
@@ -3567,7 +3557,7 @@ meta_data <-  names(seurat_object@meta.data)
             agg_row <- Matrix::colMeans(dup_mat[idx_in_dup, , drop = FALSE])
           }
           agg_row_mat <- Matrix::Matrix(agg_row, nrow = 1, ncol = length(agg_row), sparse = TRUE)
-          rownames(agg_row_mat) <- str_replace_all(ug, '_', '.')  # Seurat互換（_を.に変換）
+          rownames(agg_row_mat) <- str_replace_all(ug, '_', '.')  # Seurat-compatible (replace _ with .)
           agg_rows_list[[i]] <- agg_row_mat
 
           # Progress update every 500 genes
@@ -3597,7 +3587,7 @@ meta_data <-  names(seurat_object@meta.data)
         }
         message("    ✓ data set to counts (run NormalizeData later)")
         showNotification(
-          HTML("現在 data slot には counts と同じデータが入っています。<br>解析を進める前に <b>NormalizeData</b> を実行してください。"),
+          HTML("Currently, the data slot contains the same data as counts.<br>Please execute <b>NormalizeData</b> before proceeding with analysis."),
           type = "warning",
           duration = 30
         )
@@ -3635,7 +3625,7 @@ meta_data <-  names(seurat_object@meta.data)
             agg_row <- Matrix::colMeans(dup_mat[idx_in_dup, , drop = FALSE])
           }
           agg_row_mat <- Matrix::Matrix(agg_row, nrow = 1, ncol = length(agg_row), sparse = TRUE)
-          rownames(agg_row_mat) <- str_replace_all(ug, '_', '.')  # Seurat互換（_を.に変換）
+          rownames(agg_row_mat) <- str_replace_all(ug, '_', '.')  # Seurat-compatible (replace _ with .)
           agg_rows_list[[i]] <- agg_row_mat
 
           # Progress update every 500 genes
@@ -3679,8 +3669,8 @@ meta_data <-  names(seurat_object@meta.data)
 
         agg_meta_row <- data.frame(
           orig.gene.symbol = meta_features_before$orig.gene.symbol[orig_idx],
-          gene.symbol = ug,  # aggregateで使用（_あり）
-          row.names = str_replace_all(ug, '_', '.'),  # Seurat互換（_を.に変換）
+          gene.symbol = ug,  # Use in aggregate (with underscores)
+          row.names = str_replace_all(ug, '_', '.'),  # Seurat-compatible (replace _ with .)
           stringsAsFactors = FALSE
         )
         meta_features_keep <- rbind(meta_features_keep, agg_meta_row)
@@ -4133,12 +4123,12 @@ if (organism == 'mouse') {
             }
               j=j+1
             }
-             uploaded_file_number <- j - 1 # file数
+             uploaded_file_number <- j - 1 # number of files
             } else  {return()}}
 
         print(MultiSeurat)
 
-        # mergeのときに同じ名前があるエラーが出るため、予め細胞名を修正する
+        # Pre-fix cell names to avoid errors when merge has duplicate names
         for (i in 1:uploaded_file_number ) {
         cell_names <- rownames(MultiSeurat[[i]]@meta.data)
         new_cell_names <- paste0('Data', as.character(i), '_', cell_names)
@@ -4150,7 +4140,7 @@ if (organism == 'mouse') {
         seurat_object <<- merge(seurat_object, MultiSeurat[[i]])
        }
 
-# v5ではlayerをjointする
+# For v5, join the layers
 if (is_assay5(seurat_object)){
 tryCatch({
           seurat_object <<- JoinLayers(seurat_object)
@@ -4159,10 +4149,10 @@ tryCatch({
 })
         }
 
-        # 少数を含むかどうかを判定する。
+        # Determine if data contains decimals.
         if (is_sparse_matrix_contains_decimal(seurat_object@assays[[DefaultAssay(seurat_object)]]$counts, threshold = 0.1)){
 
-        	showNotification("カウントデータが少数を含みます。normalize dataに置き換わっている可能性があります。データの見直しを。", type = 'error', duration = 200)
+        	showNotification("Count data contains decimals. May have been replaced with normalized data. Please review the data.", type = 'error', duration = 200)
 
         }
 
@@ -4171,11 +4161,11 @@ tryCatch({
             } else { x } })
         }
 
-        #orig.identをファクターに
+        # Convert orig.ident to factor
         if (!is.null(seurat_object@meta.data$orig.ident)){
         seurat_object@meta.data$orig.ident <<- factor(seurat_object@meta.data$orig.ident)
         } else {
-        showNotification("orig.ident欠損。orig.ident is missing. All values set to 0. You may copy the appropriate identity to orig.ident on UTILITY OPTIONs.", type='error', duration = 120)
+        showNotification("orig.ident is missing. orig.ident is missing. All values set to 0. You may copy the appropriate identity to orig.ident on UTILITY OPTIONs.", type='error', duration = 120)
         seurat_object@meta.data$orig.ident <<- factor(0)
                 updateMetadata()
         updateSelInpColor()
@@ -4213,7 +4203,7 @@ tryCatch({
                   updateUtilitiesReduction()
           updateSignatures()
           updateRegressOut()
-#プロットの消去
+# Delete the plot
 cleanAllPlots(F)
 
           session$sendCustomMessage("handler_startLoader", c("input_loader", 70))
@@ -4221,7 +4211,7 @@ tryCatch({
           #CHECK percent.mt
           if(is.null(seurat_object@meta.data$percent.mt))
           {
-            #calculate percent.mt and enable
+            # Calculate percent.mt and enable
             if(organism == "mouse")
             {
               seurat_object[["percent.mt"]] <<- PercentageFeatureSet(seurat_object, pattern = "^mt-")
@@ -4239,7 +4229,7 @@ tryCatch({
       showNotification(paste("Error :  ", e), type = 'error', duration=200)
 })
 
-          # 変数の初期化
+          # Initialize variables
           initializeAfterDataLoad(organism)
 
           session$sendCustomMessage("handler_enableTabs", c("sidebarMenu", " FILE", " UTILITY IDENTITY & ASSAY", " UTILITY CLUSTER", " UTILITY DATA MANIPULATION", " SEURAT OBJECT STRUCTURE",  " QUALITY CONTROL",  " DATA NORMALIZATION\n& SCALING", " GENE REGULATORY NETWORK\nANALYSIS"))
@@ -4371,7 +4361,7 @@ tryCatch({
           }
 
           #CHECK $seurat_clusters
-          # cell.identがある場合を追加
+          # Added for when cell.ident exists
           print('check seurat clusters')
 meta_data <-  names(seurat_object@meta.data)
 
@@ -4472,7 +4462,7 @@ showNotification("Normalizing...", duration=20)
 showNotification("This step also takes a while...", duration=20)
 
 
-# orig.identをfactorにする
+# Convert orig.ident to factor
 seurat_object@meta.data$orig.ident <<- as.factor(seurat_object@meta.data$orig.ident)
 #init_seurat_object <<- seurat_object
 
@@ -4498,7 +4488,7 @@ DefaultAssay(seurat_object) <<- x
 session$sendCustomMessage("handler_startLoader", c("input_loader", 40+clock_step*10))
 seurat_object <<- NormalizeData(seurat_object)
 session$sendCustomMessage("handler_startLoader", c("input_loader", 40+clock_step*10+5))
-seurat_object <<- FindVariableFeatures(seurat_object) # nfeatures = 200で間違っていた。
+seurat_object <<- FindVariableFeatures(seurat_object) # nfeatures = 200 was incorrect.
 all.genes <- rownames(seurat_object)
 seurat_object <<- ScaleData(seurat_object, features = all.genes, split.by ='orig.ident')
 clock_step <- clock_step + 1
@@ -4507,7 +4497,7 @@ clock_step <- clock_step + 1
 showNotification("Normalization/scaling done. If you need QC, please normalize data after QC again.", duration = 30)
 
 
-# global変数のリセット
+# Reset global variables
   uploadSeuratRdsConfirmCount <<- 0
   uploadLocalRdsConfirmCount <<- 0
   uploadSeuratAnndataConfirmCount <<- 0
@@ -4559,12 +4549,12 @@ DE_dotplot<<- NULL
 #        init_seurat_object@meta.data$orig.ident <<- as.factor(init_seurat_object@meta.data$orig.ident)
  #       init_seurat_object <<- seurat_object
 
- #QCのセレクションが何故かupdateされない
+ # QC selection is not updated for some reason
 updateSelectInput(session, "qcColorBy", choices = names(seurat_object@meta.data), selected = "orig.ident")
 
 
-#QCClusterもここで設定する?
-updateSelectInput(session, "QCCluster", choices = (levels(seurat_object@meta.data[, input$qcColorBy]))) # QC用
+# Should QCCluster also be set here?
+updateSelectInput(session, "QCCluster", choices = (levels(seurat_object@meta.data[, input$qcColorBy]))) # For QC
         #update signature text area
         if(organism == "human")
           updateTextAreaInput(session, inputId="findMarkersSignatureMembers", placeholder = "PRG4\nTSPAN15\nCOL22A1\nHTRA4")
@@ -4643,7 +4633,7 @@ color_scheme <- switch(input$spatielfeatureColor,
 
 features_to_plot <- if (input$SpatialFeaturesSignature == "gene") input$SpatialGene else input$SpatialFeature
 
-# SpatialPlotをリストで取得
+# Get SpatialPlot as a list
 gl_spatialFeature_list <<- SpatialPlot(
   seurat_object,
   features = features_to_plot, 
@@ -4657,7 +4647,7 @@ gl_spatialFeature_list <<- SpatialPlot(
   combine = FALSE
 )
 
-# 色付けを適用
+# Apply coloring
 for(i in seq_along(gl_spatialFeature_list)){
   if (input$spatielfeatureColor %in% c("Blues", "Reds", "Greens","YlOrRd", "YrOrBr","YlGnBu",'RdPu','PuRd')){
     gl_spatialFeature_list[[i]] <- gl_spatialFeature_list[[i]] +
@@ -4679,10 +4669,10 @@ nplots <- length(gl_spatialFeature_list)
 ncol_use <- ceiling(sqrt(nplots))
 
 
-# パッチワークで統合（重要: 必ずリストを使用）
+# Integrate with patchwork (Important: must use list)
 gl_spatialFeature <<- patchwork::wrap_plots(gl_spatialFeature_list, ncol = ncol_use)
 
-# 描画
+# Draw/Render
 output$SpatialPlot <- renderPlot({
   gl_spatialFeature
 }, height = input$SpatialHeight, width = input$SpatialWidth)
@@ -4776,7 +4766,7 @@ output$SpatialPlot <- renderPlot({
              print(gl_spatialFeature)
              }, height=input$SpatialHeight, width=input$SpatialWidth)
 
-# 反応性をフラッシュして更新を強制
+# Flush reactivity and force update
 #session$flushReact()
 gl_geneF <<- "Cluster"
 print("After renderPlot setup")
@@ -4797,7 +4787,7 @@ print("After renderPlot setup")
         session$sendCustomMessage("handler_startLoader", c("input_loader", 20))
         print("normalizing...")
 		seurat_object <<- NormalizeData(seurat_object)
-		seurat_object <<- FindVariableFeatures(seurat_object) # nfeatures = 200で間違っていた。
+		seurat_object <<- FindVariableFeatures(seurat_object) # nfeatures = 200 was incorrect.
 		all.genes <- rownames(seurat_object)
 		seurat_object <<- ScaleData(seurat_object, features = all.genes, split.by ='orig.ident')
 		seurat_object <<- RunPCA(seurat_object, features = VariableFeatures(object = seurat_object))
@@ -4806,18 +4796,18 @@ print("After renderPlot setup")
           seurat_object@meta.data[]  <<- lapply(seurat_object@meta.data, function(x) {if((length(levels(as.factor(x))) < 50) ) {as.factor(x)
             } else { x } })
         }
-                #orig.identをファクターに
+                # Convert orig.ident to factor
         if (!is.null(seurat_object@meta.data$orig.ident)){
         seurat_object@meta.data$orig.ident <<- factor(seurat_object@meta.data$orig.ident)
         } else {
-        showNotification("orig.ident欠損。orig.ident is missing. All values set to 0. You may copy the appropriate identity to orig.ident on UTILITY OPTIONs.", type='error', duration = 120)
+        showNotification("orig.ident is missing. orig.ident is missing. All values set to 0. You may copy the appropriate identity to orig.ident on UTILITY OPTIONs.", type='error', duration = 120)
         seurat_object@meta.data$orig.ident <<- factor(0)
                 updateMetadata()
         updateSelInpColor()
         }
 
  #       init_seurat_object <<- seurat_object
-        showNotification("Mergeしたデータを用いてData Normaliztion(あるいはQC)からやり直してください.", type='error', duration = 120)
+        showNotification("Please redo from Data Normalization (or QC) using the merged data.", type='error', duration = 120)
 
         #checking slots and enabling tabs
         if(is.null(seurat_object@meta.data))
@@ -4842,7 +4832,7 @@ print("After renderPlot setup")
 tryCatch({
           if(is.null(seurat_object@meta.data$percent.mt))
           {
-            #calculate percent.mt and enable
+            # Calculate percent.mt and enable
             if(organism == "mouse")
             {
               seurat_object[["percent.mt"]] <<- PercentageFeatureSet(seurat_object, pattern = "^mt-")
@@ -4991,7 +4981,7 @@ tryCatch({
           }
 
           #CHECK $seurat_clusters
-          # cell.identがある場合を追加
+          # Added for when cell.ident exists
           print('check seurat clusters')
 
 meta_data <-  names(seurat_object@meta.data)
@@ -5037,7 +5027,7 @@ meta_data <-  names(seurat_object@meta.data)
           print(paste("Error :  ", e))
       showNotification(paste("Error :  ", e), type = 'error', duration=200)
           session$sendCustomMessage("handler_alert", "Data Input error. Please, refer to the help pages for input format.")
-          showNotification("カウントデータが見える場合は解析可能", type='error')
+          showNotification("Analysis is possible if count data is visible", type='error')
       }, finally = { # with or without error
           removeModal()
           session$sendCustomMessage("handler_startLoader", c("input_loader", 100))
@@ -5071,8 +5061,8 @@ meta_data <-  names(seurat_object@meta.data)
 
     if (input$KeepReduct) {
 #      if (('mnn' %in% names(seurat_object@reductions)) | ('pca' %in% names(seurat_object@reductions)) | ('scvi' %in% names(seurat_object@reductions))) {
-     if (!is.null(seurat_object@reductions)) { # reductionsが空ではないときにする
-      showNotification("fastMNNをかける前から存在するPCA等の次元圧縮データは残ります。必要に応じて再度PCA等を行って下さい。", duration = 120)
+     if (!is.null(seurat_object@reductions)) { # Perform when reductions is not empty
+      showNotification("PCA and other dimensionality reductions that existed before running fastMNN will be retained. Please re-run PCA etc. as needed.", duration = 120)
     reduc_temp <- seurat_object@reductions
     print('reduc_temp')
     print(reduc_temp)
@@ -5080,7 +5070,7 @@ meta_data <-  names(seurat_object@meta.data)
 
     DefaultAssay(seurat_object) <- 'RNA'
       updateGeneSearchFP()
-    showNotification("fastMNNの際にregress outしたscale dataやSCTデータはマージ後には残りません。必要な場合は再度計算を。", duration = 200)
+    showNotification("Scale data and SCT data that were regressed out during fastMNN will not be retained after merging. Please recalculate if needed.", duration = 200)
 print("11111111111111111")
 if (input$UseData){
     if (dim(seurat_object[[DefaultAssay(seurat_object)]]$data)[2] == dim(seurat_object[[]])[1]) {
@@ -5105,13 +5095,13 @@ if (input$SCTfastMNN){
     ReductionUse <<- 'SCT.mnn'
     } else{
       ReductionUse <<- 'RNA.mnn'
-    } # ReductionUseを決める
+    } # Determine ReductionUse
 
     print("recutcionuse")
     print(ReductionUse)
     print("SCT-before dietseurat")
     DefaultAssay(seurat_object) <- 'RNA'
-    if (!is.null(names(reduc_temp))){ #reductionがないとdietseuratでエラー?
+    if (!is.null(names(reduc_temp))){ #DietSeurat errors if there is no reduction?
             print("Not null recutionname")
       tryCatch({
     seurat_object <<- DietSeurat(seurat_object, assays =DefaultAssay(seurat_object) )
@@ -5120,7 +5110,7 @@ if (input$SCTfastMNN){
           showNotification("Dietseurat error. This likely generate error for fastMNN.", duration = 60)}
         )
     }
-#    seurat_object[[DefaultAssay(seurat_object)]]$scale.data <<- as.matrix(0) # scale  dataを除かないとエラーになる これでは動かないときがある
+#    seurat_object[[DefaultAssay(seurat_object)]]$scale.data <<- as.matrix(0) # Error occurs if scale.data is not removed - this does not always work
 print("0---")
     if (length(levels(seurat_object@meta.data[,input$BatchIdent])) == 1 ){
         showNotification("Error! Only one dataset. Wrong identity for split?", type='error', duration = 120)
@@ -5130,7 +5120,7 @@ print("Before split")
 object.list <- SplitObject(seurat_object, split.by = input$BatchIdent)
  # options(Seurat.object.assay.version = "v3")
 
-# memory節約のために、seurat_objectは消す
+# Delete seurat_object to save memory
 #seurat_object <<- NULL
 print("1---")
 
@@ -5164,7 +5154,7 @@ print("2----")
         }
 
 
-#まずnormalizatiohは行う
+#First perform normalization
 print("beforer normalization")
       for (i in c(1:length(object.list))) {
         if (input$UseData){
@@ -5218,10 +5208,10 @@ print(object.list)
       print(object.list)
       print("Runnning RunFastMNN")
 
-# 一旦Seurat_tempに入れる
+# Temporarily store in Seurat_temp
 if (input$SCTfastMNN){
 	print("Runnning RunFastMNN with SCT")
-      if (input$fastMNNAutoMerge){ # ｖ５ではマージでlayersが作られるため、seurat_objectを送る→ SCTがうまくいかない
+      if (input$fastMNNAutoMerge){ # In v5, merging creates layers, so sending seurat_object -> SCT does not work well
       seurat_temp <- RunFastMNN2(object.list = object.list, assay = 'SCT', reduction.name = "SCT.mnn", features = integ_features, auto.merge = TRUE)
        # seurat_temp <- RunFastMNN2(object.list = object.list, integrated = seurat_object, assay = 'SCT', reduction.name = "SCT.mnn", features = integ_features, auto.merge = TRUE)
       } else {
@@ -5239,7 +5229,7 @@ if (input$SCTfastMNN){
     seurat_temp <- FindNeighbors(seurat_temp, reduction = ReductionUse, dims = 1:30)
     seurat_temp <- FindClusters(seurat_temp, graph.name = "SCT_snn", algorithm = 4) # Leiden
 
-} else { #SCTではないとき
+} else { #When not using SCT
     print("Runnning RunFastMNN with RNA")
     if (input$fastMNNAutoMerge){
     	seurat_temp <- RunFastMNN2(object.list = object.list, assay = 'RNA', reduction.name = "RNA.mnn", features = integ_features, auto.merge = TRUE)
@@ -5260,13 +5250,13 @@ if (input$SCTfastMNN){
 }
 
     assaylist <- NULL
-    # fastMNN後にchrになるようである。
-        # characterをfactor型へ
+    # After fastMNN, values appear to become character type.
+        # Convert character to factor type
         if (!is.null(seurat_temp@meta.data)){
           seurat_temp@meta.data[]  <- lapply(seurat_temp@meta.data, function(x) {if(is.character(x) & (length(levels(as.factor(x))) <50) ) as.factor(x) else x })
         }
 
-    # mnnを使ったことが分かるようにする — 通常クラスタリングと同じ命名規則に統一
+    # Mark that MNN was used - unify naming convention with standard clustering
     res.name <- paste0(DefaultAssay(seurat_temp), '_snn_res.0.8')
     new.res.name <- paste0(ReductionUse, '.Leiden_res.0.8')
     print(paste("Rename:", res.name, "->", new.res.name))
@@ -5274,8 +5264,8 @@ if (input$SCTfastMNN){
     seurat_temp@meta.data <- seurat_temp@meta.data[, colnames(seurat_temp@meta.data) != res.name]
     seurat_temp <- sort_cluster_levels(seurat_temp, new.res.name)
     updatePCs_selection(30)
-   showNotification("MNNの次元圧縮データを用いてUMAPまで計算済み。", type='error', duration = 120)
-    # Deafult assayの警告
+   showNotification("UMAP has been calculated using MNN dimensionality reduction data.", type='error', duration = 120)
+    # Default assay warning
 
     print('AAA')
     if (!is.null(reduc_temp)) {
@@ -5292,17 +5282,17 @@ if (input$SCTfastMNN){
     }
 
     if (input$SCTfastMNN){
-    showNotification("Clusterの再解析ではDeafult AssayをSCTに遺伝子発現解析ではRNAに設定のこと。", type='error', duration = 120)
+    showNotification("For cluster re-analysis, set Default Assay to SCT; for gene expression analysis, set it to RNA.", type='error', duration = 120)
   }
 
   print('BBB')
-    ##++++++++DietSeuratでscale dataとvariable featuresが除去される。ここで再度計算しておく。
-    # splitして計算して戻す方法はうまく行かない データの多くが除かれるので、単にもとのデータの再計算とする。
+    ##++++++++DietSeurat removes scale data and variable features. Recalculate them here.
+    # The approach of splitting, calculating, and restoring does not work - much data is removed, so simply recalculate from original data.
 
     DefaultAssay(seurat_temp) <- 'RNA'
 
 
-# v5ではlayerをjointする
+# For v5, join the layers
 print('is_assay5(seurat_temp)')
 print(is_assay5(seurat_temp))
 if (is_assay5(seurat_temp)){
@@ -5315,7 +5305,7 @@ tryCatch({
 })
 }
 
-# reductionsの細胞名の順番が変わってしまっていることがあるので修正する。
+# The order of cell names in reductions may have changed, so fix it.
 assay_cell_names <- colnames(seurat_temp)
 print(paste("Total reductions:", length(seurat_temp@reductions)))
 print(paste("Reduction names:", paste(names(seurat_temp@reductions), collapse=", ")))
@@ -5335,7 +5325,7 @@ print(paste("Reduction class:", class(seurat_temp@reductions[[i]])))
 #                                      assay = DefaultAssay(seurat_temp))
 # Replace the existing reduction
 #seurat_temp@reductions[[i]] <- new_reduction
-#うまく行かないので、一致しないredutionは除く。fastMNNをかける前のデータは残せない可能性が高い。
+#Since this does not work, remove reductions that do not match. Data from before fastMNN likely cannot be retained.
 
 showNotification(paste0("Becaues of data inconsistency, ", names(seurat_temp@reductions)[i], " is removed."), duration = 120)
 seurat_temp@reductions[[i]] <- NULL
@@ -5409,7 +5399,7 @@ seurat_temp <- FindVariableFeatures(seurat_temp)
 tryCatch({
           if(is.null(seurat_object@meta.data$percent.mt))
           {
-            #calculate percent.mt and enable
+            # Calculate percent.mt and enable
             if(organism == "mouse")
             {
               seurat_object[["percent.mt"]] <<- PercentageFeatureSet(seurat_object, pattern = "^mt-")
@@ -5560,7 +5550,7 @@ tryCatch({
           }
 
           #CHECK $seurat_clusters
-          # cell.identがある場合を追加
+          # Added for when cell.ident exists
           print('check seurat clusters')
 updateUtilitiesReduction()
 
@@ -5606,7 +5596,7 @@ meta_data <-  names(seurat_object@meta.data)
           print(paste("Error :  ", e))
       showNotification(paste("Error :  ", e), type = 'error', duration=200)
           session$sendCustomMessage("handler_alert", "Data Input error. Please, refer to the help pages for input format.")
-          showNotification("次元圧縮データが失われている可能性があります。確認を。", type='error')
+          showNotification("Dimensionality reduction data may have been lost. Please check.", type='error')
       }, finally = { # with or without error
           removeModal()
           session$sendCustomMessage("handler_startLoader", c("input_loader", 100))
@@ -5668,7 +5658,7 @@ print("###############################################")
         requireNamespace("batchelor", quietly = TRUE)
 
 if ( harmonyintegration) {
-  alg <- 'harmony' # algで名前を入れる
+  alg <- 'harmony' # Use alg as the name
   library(harmony)
  } else {
    alg <- 'scnrm'
@@ -5679,8 +5669,8 @@ if ( harmonyintegration) {
     reduc_temp <- NULL
     if (input$KeepReduct) {
 #      if (('mnn' %in% names(seurat_object@reductions)) | ('pca' %in% names(seurat_object@reductions)) | ('scvi' %in% names(seurat_object@reductions)))  {
-     if (!is.null(seurat_object@reductions)) { # reductionsが空ではないときにする
-      showNotification("harmony/scanoramaをかける前から存在するPCA等の次元圧縮データは残ります。", duration = 120)
+     if (!is.null(seurat_object@reductions)) { # Perform when reductions is not empty
+      showNotification("PCA and other dimensionality reductions that existed before running harmony/scanorama will be retained.", duration = 120)
     reduc_temp <- seurat_object@reductions
       }}
 
@@ -5689,7 +5679,7 @@ if ( harmonyintegration) {
     all.genes <- rownames(seurat_object)
 
 
-    # reductionはRunfastMNNで失われるようなので、別に保存しておく
+    # reductions appear to be lost during RunfastMNN, so save them separately
     reduc <- seurat_object@reductions
     print("Reduction before Harmony/Scanorama")
     print(reduc)
@@ -5700,24 +5690,24 @@ if (input$SCTfastMNN){
     ReductionUse <<- paste0('SCT.', alg)
     } else{
       ReductionUse <<- paste0('RNA.', alg)
-    } # ReductionUseを決める
+    } # Determine ReductionUse
 
-# harmonyはharmonyだが、scanoranmaはPCA
+# harmony uses harmony, but scanorama uses PCA
 
     if (length(levels(seurat_object@meta.data[,input$BatchIdent])) == 1 ){
         showNotification("Error! Only one dateset. Wrong identity for split?", type='error', duration = 120)
         return()
             }
 #-----
-#seurat_object <<- DietSeurat(seurat_object) # scale  dataを除かないとエラーになる
+#seurat_object <<- DietSeurat(seurat_object) # Error occurs if scale.data is not removed
 
 # DefaultAssay(seurat_object) <<- 'RNA'
 if (input$SCTfastMNN){
-    if ("SCT" %in% names(seurat_object@assays))  { seurat_object[['SCT']] <<- NULL} # SCTを除いておく
+    if ("SCT" %in% names(seurat_object@assays))  { seurat_object[['SCT']] <<- NULL} # Remove SCT in advance
     }
 
 object.list <- SplitObject(seurat_object, split.by = input$BatchIdent)
-# ここでseurat_objectは消す
+# Delete seurat_object here
 seurat_object <<- NULL
 vars.to.regress <- input$FastmnnnormalizeRegressColumns
 #if (input$SCTmito) { vars.to.regress <- c(vars.to.regress,'percent.mt')}
@@ -5747,7 +5737,7 @@ vars.to.regress <- input$FastmnnnormalizeRegressColumns
         }
 
 
-#まずnormalizatiohは行う
+#First perform normalization
       for (i in c(1:length(object.list))) {
         if (input$UseData){
 
@@ -5784,9 +5774,9 @@ print('vars.to.regress')
 print(vars.to.regress)
 
 
-if ( harmonyintegration) { #ここでharmonyとscanoramaを分ける
+if ( harmonyintegration) { #Branch between harmony and scanorama here
   print("Running Harmony")
-    #ここで、SCTを使うときと使わないときで分ける
+    #Branch between using SCT and not using SCT here
     if (input$SCTfastMNN){
 
  print('SCT for harmony')
@@ -5801,7 +5791,7 @@ if ( harmonyintegration) { #ここでharmonyとscanoramaを分ける
     print('before run pca')
     integ_features <- SelectIntegrationFeatures(object.list = object.list)
     seurat_temp <- merge(object.list[[1]], y = object.list[][2:length(object.list)],   merge.data = TRUE)
-# v5ではlayerをjointする
+# For v5, join the layers
         if (is_assay5(seurat_temp)){
 tryCatch({
           seurat_temp <- JoinLayers(seurat_temp)
@@ -5810,7 +5800,7 @@ tryCatch({
 })
 }
     VariableFeatures(seurat_temp) <- integ_features
-        DefaultAssay(seurat_temp) <- 'SCT' #global 変数ではうまく行かずSCTが存在しない。
+        DefaultAssay(seurat_temp) <- 'SCT' #Using a global variable does not work and SCT does not exist.
           seurat_temp <- RunPCA(object = seurat_temp, assay = "SCT", npcs = 30, reduction.name = 'SCT.pca', reduction.key = "SCT.PC_", features= integ_features)
           print('running harmony')
           seurat_temp <- RunHarmony(object = seurat_temp,
@@ -5823,7 +5813,7 @@ tryCatch({
 
     integ_features <- SelectIntegrationFeatures(object.list = object.list)
     seurat_temp <- merge(object.list[[1]], y = object.list[][2:length(object.list)],   merge.data = TRUE)
-# v5ではlayerをjointする
+# For v5, join the layers
         if (is_assay5(seurat_temp)){
 tryCatch({
           seurat_temp <- JoinLayers(seurat_temp)
@@ -5836,7 +5826,7 @@ tryCatch({
     seurat_temp <- ScaleData(seurat_temp, vars.to.regress = vars.to.regress, split.by = input$BatchIdent, features = all.genes)
           seurat_temp <- RunPCA(object = seurat_temp, assay = "RNA", npcs = 30, reduction.name = 'pca', features= integ_features)
                 print('running harmony')
-          seurat_temp <- RunHarmony(object = seurat_temp, #直接seurat_objectに代入する形ではうまく動かない。?反映に時間がかかる?
+          seurat_temp <- RunHarmony(object = seurat_temp, #Assigning directly to seurat_object does not work. Does reflection take time?
                                         assay.use = "RNA",
                                         reduction.use = "pca",
                                         dims.use = 1:30,
@@ -5849,7 +5839,7 @@ tryCatch({
     object.list <- NULL
 
 
-            # characterをfactor型へ
+            # Convert character to factor type
             if (!is.null(seurat_temp@meta.data)){
               seurat_temp@meta.data[]  <- lapply(seurat_temp@meta.data, function(x) {if(is.character(x) & (length(levels(as.factor(x))) <50) ) as.factor(x) else x })
             }
@@ -5874,7 +5864,7 @@ tryCatch({
               }
 
         print("Done Harmonry UMAP Calc")
-        # harmonyを使ったことが分かるようにする — 通常クラスタリングと同じ命名規則に統一
+        # Mark that harmony was used - unify naming convention with standard clustering
         res.name <- paste0(DefaultAssay(seurat_temp), '_snn_res.0.8')
         new.res.name <- paste0(ReductionUse, '.Leiden_res.0.8')
         print(paste("Rename:", res.name, "->", new.res.name))
@@ -5882,13 +5872,13 @@ tryCatch({
         seurat_temp@meta.data <- seurat_temp@meta.data[, colnames(seurat_temp@meta.data) != res.name]
         seurat_temp <- sort_cluster_levels(seurat_temp, new.res.name)
         updatePCs_selection(30)
-       showNotification("harmonyの次元圧縮データを用いてUMAPまで計算済み。", type='error', duration = 120)
-        # Deafult assayの警告
+       showNotification("UMAP has been calculated using harmony dimensionality reduction data.", type='error', duration = 120)
+        # Default assay warning
 
 } else {
   print("Running Scanorama")
   showNotification("This takes a long time.")
-    #ここで、SCTを使うときと使わないときで分ける
+    #Branch between using SCT and not using SCT here
     if (input$SCTfastMNN){
       print('SCT for scanorama')
     print("Before scaling")
@@ -5902,7 +5892,7 @@ tryCatch({
     print('before run pca')
     integ_features <- SelectIntegrationFeatures(object.list = object.list)
     seurat_temp <- merge(object.list[[1]], y = object.list[][2:length(object.list)], merge.data = TRUE)
-# v5ではlayerをjointする
+# For v5, join the layers
         if (is_assay5(seurat_temp)){
 tryCatch({
           seurat_temp <- JoinLayers(seurat_temp)
@@ -5911,14 +5901,14 @@ tryCatch({
 })
 }
     VariableFeatures(seurat_temp) <- integ_features
-    DefaultAssay(seurat_temp) <- 'SCT' #global 変数ではうまく行かずSCTが存在しない。
+    DefaultAssay(seurat_temp) <- 'SCT' #Using a global variable does not work and SCT does not exist.
     seurat_temp <- RunPCA(object = seurat_temp, assay = "SCT", npcs = 30, reduction.name = 'SCT.pca', features= integ_features, reduction.key = "SCT.PC_")
 
     } else {
     print('Without SCT')
     integ_features <- SelectIntegrationFeatures(object.list = object.list)
     seurat_temp <- merge(object.list[[1]], y = object.list[][2:length(object.list)],   merge.data = TRUE)
-# v5ではlayerをjointする
+# For v5, join the layers
         if (is_assay5(seurat_temp)){
 tryCatch({
           seurat_temp <- JoinLayers(seurat_temp)
@@ -5932,7 +5922,7 @@ tryCatch({
     print("Done scaling")
     seurat_temp <- RunPCA(object = seurat_temp, assay = "RNA", npcs = 30, reduction.name = 'pca', features= integ_features)
     print("Done PCA")
-    } #SCT or RNA終わり
+    } #End of SCT or RNA
 
 #https://github.com/brianhie/scanorama/issues/38
       assaylist <- list()
@@ -5975,7 +5965,7 @@ if (input$SCTfastMNN){
     seurat_temp[["RNA.scnrm.pca"]] <- CreateDimReducObject(embeddings = intdimred[row.names(seurat_temp@meta.data),1:50], key = "sncrmpc_", stdev = stdevs[1:50], assay = "RNA.scnrm") }
 
         print("Done Scanorama Calc")
-            # characterをfactor型へ
+            # Convert character to factor type
 
             if (!is.null(seurat_temp@meta.data)){
               seurat_temp@meta.data[]  <- lapply(seurat_temp@meta.data, function(x) {if(is.character(x) & (length(levels(as.factor(x))) <50) ) as.factor(x) else x })
@@ -6003,8 +5993,8 @@ if (input$SCTfastMNN){
 
         print("Done Harmonry UMAP Calc")
 
-    #   scanoramaを使ったことが分かるようにする — 通常クラスタリングと同じ命名規則に統一
-        print("snn_res name 変更")
+    #   Mark that scanorama was used - unify naming convention with standard clustering
+        print("snn_res name change")
         res.name <- paste0(seurat_object@active.assay, '.scnrm_snn_res.', "0.8")
         new.res.name <- paste0(ReductionUse, '.Leiden_res.0.8')
         print(paste("Rename:", res.name, "->", new.res.name))
@@ -6016,10 +6006,10 @@ if (input$SCTfastMNN){
 #        seurat_temp@meta.data <- seurat_temp@meta.data[, colnames(seurat_temp@meta.data) != paste0(DefaultAssay(seurat_temp),'_snn_res.0.8')]
 
         updatePCs_selection(30)
-       showNotification("harmonyの次元圧縮データを用いてUMAPまで計算済み。", type='error', duration = 120)
-        # Deafult assayの警告
+       showNotification("UMAP has been calculated using harmony/scanorama dimensionality reduction data.", type='error', duration = 120)
+        # Default assay warning
 
-} # scanoramaの終わり
+} # End of scanorama
 
     if (!is.null(reduc_temp)) {
       # Restore old reductions, but skip newly computed ones
@@ -6040,7 +6030,7 @@ if (input$SCTfastMNN){
 #init_seurat_object  <<- seurat_object
 
     if (input$SCTfastMNN){
-    showNotification("Clusterの再解析ではDeafult AssayをSCTに遺伝子発現解析ではRNAに設定のこと。", type='error', duration = 120)
+    showNotification("For cluster re-analysis, set Default Assay to SCT; for gene expression analysis, set it to RNA.", type='error', duration = 120)
   }
 
 
@@ -6078,7 +6068,7 @@ if (input$SCTfastMNN){
 tryCatch({
           if(is.null(seurat_object@meta.data$percent.mt))
           {
-            #calculate percent.mt and enable
+            # Calculate percent.mt and enable
             if(organism == "mouse")
             {
               seurat_object[["percent.mt"]] <<- PercentageFeatureSet(seurat_object, pattern = "^mt-")
@@ -6229,7 +6219,7 @@ tryCatch({
           }
 
           #CHECK $seurat_clusters
-          # cell.identがある場合を追加
+          # Added for when cell.ident exists
           print('check seurat clusters')
 
 meta_data <-  names(seurat_object@meta.data)
@@ -6274,7 +6264,7 @@ meta_data <-  names(seurat_object@meta.data)
           print(paste("Error :  ", e))
       showNotification(paste("Error :  ", e), type = 'error', duration=200)
           session$sendCustomMessage("handler_alert", "Data Input error. Please, refer to the help pages for input format.")
-          showNotification("次元圧縮データが失われている可能性があります。チェックを", type='error')
+          showNotification("Dimensionality reduction data may have been lost. Please check.", type='error')
       }, finally = { # with or without error
           removeModal()
           session$sendCustomMessage("handler_startLoader", c("input_loader", 100))
@@ -6282,7 +6272,7 @@ meta_data <-  names(seurat_object@meta.data)
           session$sendCustomMessage("handler_finishLoader", "input_loader")
           session$sendCustomMessage("handler_enableAllButtons", "uploadSeuratRdsConfirm")
         }
-      ) # try.catch最後
+      ) # end of try.catch
 
   }
 }})
@@ -6309,7 +6299,7 @@ observeEvent(input$scVIintegration, {
 #  reduc_temp <- NULL
 #    if (input$KeepReduct) {
 #      if (('mnn' %in% names(seurat_object@reductions)) | ('pca' %in% names(seurat_object@reductions)) ) {
-#      showNotification("fastMNNをかける前から存在するPCA等の次元圧縮データは残ります。必要に応じて再度PCA等を行って下さい。", duration = 120)
+#      showNotification("PCA and other dimensionality reductions that existed before running fastMNN will be retained. Please re-run PCA etc. as needed.", duration = 120)
 #    reduc_temp <- seurat_object@reductions
 #    print('reduc_temp')
 #    print(reduc_temp)
@@ -6318,14 +6308,14 @@ observeEvent(input$scVIintegration, {
    # DefaultAssay(seurat_object) <<- 'RNA'
       updateGeneSearchFP()
     seurat_object <<- NormalizeData(seurat_object)
-    seurat_object <<- FindVariableFeatures(seurat_object, selection.method = "vst", nfeatures = 2000) # nfesturesが200になっていた。
+    seurat_object <<- FindVariableFeatures(seurat_object, selection.method = "vst", nfeatures = 2000) # nfeatures was set to 200.
 #    var_genes <- VariableFeatures(seurat_object, selection.method = "vst") 
 var_genes <- seurat_object[[DefaultAssay(seurat_object)]]@var.features
 
         if (!is.null(seurat_object@meta.data$orig.ident)){
         seurat_object@meta.data$orig.ident <<- factor(seurat_object@meta.data$orig.ident)
         } else {
-        showNotification("orig.ident欠損。orig.ident is missing. All values set to 0. You may copy the appropriate identity to orig.ident on UTILITY OPTIONs.", type='error', duration = 120)
+        showNotification("orig.ident is missing. orig.ident is missing. All values set to 0. You may copy the appropriate identity to orig.ident on UTILITY OPTIONs.", type='error', duration = 120)
         seurat_object@meta.data$orig.ident <<- factor(0)
         updateMetadata()
         updateSelInpColor()
@@ -6337,11 +6327,11 @@ print('importing sc')
 sc <- import("scanpy", convert = FALSE)
 print('importing scvi')
 
-# SCVIの読み込みでエラーになる。python 3.11がだめ?
+# Loading SCVI causes an error. Is python 3.11 problematic?
 scvi <- import("scvi", convert = FALSE)
-#scvi$settings$num_threads <- as.integer(8) # コア数 設定できていないらしい
-scvi$settings$dl_num_workers <- as.integer(2) # 2-4がベストのようである
-scvi$settings$dl_pin_memory_gpu_training <- TRUE #これが必須
+#scvi$settings$num_threads <- as.integer(8) # Number of cores - appears not to be configurable
+scvi$settings$dl_num_workers <- as.integer(2) # 2-4 appears to be best
+scvi$settings$dl_pin_memory_gpu_training <- TRUE #This is required
 print(scvi$settings$dl_num_workers)
 print('pytorch')
 #reticulate::import('torch')
@@ -6357,7 +6347,7 @@ subset_seurat <- CreateSeuratObject(counts =  seurat_object[[DefaultAssay(seurat
 library(sceasy)
 adata <- convertFormat(subset_seurat, from="seurat", to="anndata", main_layer="counts", drop_single_values=FALSE)
 
-  # CSR最適化（オプション）
+  # CSR optimization (optional)
 py_run_string("
 import scipy.sparse
 if scipy.sparse.issparse(adata.X):
@@ -6369,9 +6359,9 @@ if scipy.sparse.issparse(adata.X):
 
 print(adata) # Note generally in Python, dataset conventions are obs x var
 
-#これをしないと何故か、torchが存在しないと出る
+#Without this, torch is inexplicably reported as missing
 #print("setting the precision")
-#py_run_string("torch.set_float32_matmul_precision('high')") # precisionの設定 設定するとむしろ遅くなる印象
+#py_run_string("torch.set_float32_matmul_precision('high')") # Precision setting - seems to actually slow things down when set
 
 withProgress(message = 'scVI calculation in progress',
                   detail = 'This may take a while...', value = 0, {
@@ -6403,7 +6393,7 @@ ReductionUse <<- 'RNA.scvi'
     seurat_object <<- FindClusters(seurat_object, algorithm = 4) # Leiden
 
 
-        # scviを使ったことが分かるようにする — 通常クラスタリングと同じ命名規則に統一
+        # Mark that scVI was used - unify naming convention with standard clustering
         res.name <- "RNA_snn_res.0.8"
         new.res.name <- paste0(ReductionUse, '.Leiden_res.0.8')
         print(paste("Rename:", res.name, "->", new.res.name))
@@ -6420,12 +6410,12 @@ ReductionUse <<- 'RNA.scvi'
     print(str(seurat_object))
 
 
-    # scviを使ったことが分かるようにする  RNA_snn_res.0.8の名前の修正
+    # Mark that scVI was used - rename RNA_snn_res.0.8
 
 
     updatePCs_selection(30)
-   showNotification("scVIの次元圧縮データを用いてUMAPまで計算済み。", type='error', duration = 120)
-    # Deafult assayの警告
+   showNotification("UMAP has been calculated using scVI dimensionality reduction data.", type='error', duration = 120)
+    # Default assay warning
 
     updateUtilitiesAssays()
     updateSelInpColor()
@@ -6456,7 +6446,7 @@ ReductionUse <<- 'RNA.scvi'
 tryCatch({
           if(is.null(seurat_object@meta.data$percent.mt))
           {
-            #calculate percent.mt and enable
+            # Calculate percent.mt and enable
             if(organism == "mouse")
             {
               seurat_object[["percent.mt"]] <<- PercentageFeatureSet(seurat_object, pattern = "^mt-")
@@ -6607,7 +6597,7 @@ tryCatch({
           }
 
           #CHECK $seurat_clusters
-          # cell.identがある場合を追加
+          # Added for when cell.ident exists
           print('check seurat clusters')
 updateUtilitiesReduction()
 meta_data <-  names(seurat_object@meta.data)
@@ -6644,7 +6634,7 @@ meta_data <-  names(seurat_object@meta.data)
           print(paste("Error :  ", e))
       showNotification(paste("Error :  ", e), type = 'error', duration=200)
           session$sendCustomMessage("handler_alert", "Data Input error. Please, refer to the help pages for input format.")
-          showNotification("データが失われている可能性があります。確認を。", type='error')
+          showNotification("Data may have been lost. Please check.", type='error')
       }, finally = { # with or without error
           removeModal()
           session$sendCustomMessage("handler_startLoader", c("input_loader", 100))
@@ -6703,16 +6693,16 @@ observeEvent(input$iRECODE, {
 
 output$iRECODE_plot <- renderImage({
     
-    # 一時ファイルのパスを生成
+    # Generate temporary file path
     outfile <- tempfile(fileext = ".png")
     
-    # 図のサイズを設定
+    # Set figure size
   plt$figure(figsize = c(6, 12))
   recode$report()
     plt$savefig(outfile, dpi = 100)
     plt$close()
     
-    # 画像を返す
+    # Return image
     list(
       src = outfile,
       contentType = "image/png",
@@ -6734,7 +6724,7 @@ output$iRECODE_plot <- renderImage({
     seurat_object <<- FindNeighbors(seurat_object, reduction = 'iRCD.pca', dims = 1:30)
     seurat_object <<- FindClusters(seurat_object, graph.name = "iRCD_snn", algorithm = 4) # Leiden
 
-        # RECODEを使ったことが分かるようにする — 通常クラスタリングと同じ命名規則に統一
+        # Mark that RECODE was used - unify naming convention with standard clustering
         res.name <- "iRCD_snn_res.0.8"
         new.res.name <- "iRCD.pca.Leiden_res.0.8"
         if (res.name %in% colnames(seurat_object@meta.data)) {
@@ -6745,18 +6735,18 @@ output$iRECODE_plot <- renderImage({
         }
 
         assaylist <- NULL
-        # fastMNN後にchrになるようである。
-            # characterをfactor型へ
+        # After fastMNN, values appear to become character type.
+            # Convert character to factor type
             if (!is.null(seurat_object@meta.data)){
               seurat_object@meta.data[]  <<- lapply(seurat_object@meta.data, function(x) {if(is.character(x) & (length(levels(as.factor(x))) <50) ) as.factor(x) else x })
             }
 
 
        updatePCs_selection(30)
-       showNotification("UMAPまで計算済み。もしQC前のデータをintegrationした場合は、QCからやり直してください。", type='error', duration = 120)
-        # Deafult assayの警告
+       showNotification("UMAP has been calculated. If data before QC was used for integration, please redo from the QC step.", type='error', duration = 120)
+        # Default assay warning
 
-    # v5ではlayerをjointする
+    # For v5, join the layers
     print('is_assay5(seurat_object)')
     print(is_assay5(seurat_object))
     if (is_assay5(seurat_object)){
@@ -6797,7 +6787,7 @@ output$iRECODE_plot <- renderImage({
     tryCatch({
               if(is.null(seurat_object@meta.data$percent.mt))
               {
-                #calculate percent.mt and enable
+                # Calculate percent.mt and enable
                 if(organism == "mouse")
                 {
                   seurat_object[["iRCD.percent.mt"]] <<- PercentageFeatureSet(seurat_object, pattern = "^mt-")
@@ -6948,7 +6938,7 @@ output$iRECODE_plot <- renderImage({
               }
 
               #CHECK $seurat_clusters
-              # cell.identがある場合を追加
+              # Added for when cell.ident exists
               print('check seurat clusters')
     updateUtilitiesReduction()
 
@@ -6986,7 +6976,7 @@ output$iRECODE_plot <- renderImage({
           print(paste("Error :  ", e))
       showNotification(paste("Error :  ", e), type = 'error', duration=200)
           session$sendCustomMessage("handler_alert", "Data Input error. Please, refer to the help pages for input format.")
-          showNotification("次元圧縮データが失われている可能性があります。確認を。", type='error')
+          showNotification("Dimensionality reduction data may have been lost. Please check.", type='error')
       }, finally = { # with or without error
           removeModal()
           session$sendCustomMessage("handler_startLoader", c("input_loader", 100))
@@ -7010,13 +7000,13 @@ output$iRECODE_plot <- renderImage({
 
 print("Seurat integration (v5 IntegrateLayers)....")
 
-    # v5 assay チェック
+    # v5 assay check
     if (!is_assay5(seurat_object)) {
       showNotification("Error: Seurat integration requires v5 assay. Please reload data with v5 assay version.", type = "error", duration = 120)
       return()
     }
 
-    # 手法に応じた設定
+    # Settings depending on the method
     int_method_name <- input$SeuratIntegrationMethod  # "CCA", "RPCA", "JPCA"
     int_method <- switch(int_method_name,
       "CCA"  = CCAIntegration,
@@ -7034,21 +7024,21 @@ print("Seurat integration (v5 IntegrateLayers)....")
     new_reduc_key  <- paste0("seurat.", reduc_suffix, "_")
     showNotification(paste0("Seurat integration method: ", int_method_name))
 
-    # 既存 reduction の保存
+    # Save existing reductions
     reduc_temp <- NULL
     if (input$KeepReduct) {
        if (!is.null(seurat_object@reductions)) {
-      showNotification("前から存在するPCA等の次元圧縮データは残りますが、マージ前に解析していた場合は再度PCA等を行うように。UTILITY IDENTIY & ASSAYの最下段。", duration = 120)
+      showNotification("Pre-existing PCA and other dimensionality reductions will be retained, but if analysis was done before merging, please re-run PCA etc. See the bottom of UTILITY IDENTITY & ASSAY.", duration = 120)
     reduc_temp <- seurat_object@reductions
       }}
 
-    # RNA assay で作業
+    # Work with RNA assay
     DefaultAssay(seurat_object) <<- "RNA"
 
-    # v5: layers を batch identity で分割
+    # v5: split layers by batch identity
     seurat_object[["RNA"]] <<- split(seurat_object[["RNA"]], f = seurat_object@meta.data[[input$BatchIdent]])
 
-    # 正規化 → 変動遺伝子 → スケーリング → PCA
+    # Normalization -> Variable features -> Scaling -> PCA
     seurat_object <<- NormalizeData(seurat_object)
     seurat_object <<- FindVariableFeatures(seurat_object, selection.method = "vst", nfeatures = 2000)
     seurat_object <<- ScaleData(seurat_object, verbose = FALSE)
@@ -7065,7 +7055,7 @@ print("Seurat integration (v5 IntegrateLayers)....")
     )
     print("Done IntegrateLayers")
 
-    # layers を再結合
+    # Rejoin layers
     seurat_object[["RNA"]] <<- JoinLayers(seurat_object[["RNA"]])
 
     # downstream: UMAP + clustering
@@ -7074,7 +7064,7 @@ print("Seurat integration (v5 IntegrateLayers)....")
     seurat_object <<- RunUMAP(seurat_object, reduction = new_reduc_name, dims = 1:30,
                               reduction.name = new_umap_name, reduction.key = new_umap_key)
 
-    # クラスタ列リネーム
+    # Rename cluster column
     print('before changing 0.8')
     meta_data <- names(seurat_object@meta.data)
     res.name <- NULL
@@ -7136,7 +7126,7 @@ print("Seurat integration (v5 IntegrateLayers)....")
 tryCatch({
           if(is.null(seurat_object@meta.data$percent.mt))
           {
-            #calculate percent.mt and enable
+            # Calculate percent.mt and enable
             if(organism == "mouse")
             {
               seurat_object[["percent.mt"]] <<- PercentageFeatureSet(seurat_object, pattern = "^mt-")
@@ -7290,7 +7280,7 @@ tryCatch({
           }
 
           #CHECK $seurat_clusters
-          # cell.identがある場合を追加
+          # Added for when cell.ident exists
           print('check seurat clusters')
 
 
@@ -7335,7 +7325,7 @@ meta_data <-  names(seurat_object@meta.data)
           print(paste("Error :  ", e))
       showNotification(paste("Error :  ", e), type = 'error', duration=200)
           session$sendCustomMessage("handler_alert", "Data Input error. Please, refer to the help pages for input format.")
-          showNotification("カウントデータが見える場合は解析可能", type='error')
+          showNotification("Analysis is possible if count data is visible", type='error')
       }, finally = { # with or without error
           removeModal()
           session$sendCustomMessage("handler_startLoader", c("input_loader", 100))
@@ -7555,14 +7545,14 @@ meta_data <-  names(seurat_object@meta.data)
       if (!is.null(seurat_object@meta.data)){
           seurat_object@meta.data[]  <<- lapply(seurat_object@meta.data, function(x) {if((length(levels(as.factor(x))) < 50) ) {as.factor(x)
             } else { x } })
-        } #factor型に変換する
-      # NAを含むmeta.dataを除く
+        } # Convert to factor type
+      # Exclude meta.data containing NA
 
       seurat_object_temp <- seurat_object
           print("First meta.data check:")
     print(colnames(seurat_object_temp@meta.data))
 
-      # NAのチェックと警告
+      # Check for NA and warn
       na_cols <- colnames(seurat_object_temp@meta.data)[colSums(is.na(seurat_object_temp@meta.data)) > 0]
       if(length(na_cols) > 0) {
         na_message <- paste("Following columns contain NA:", 
@@ -7580,7 +7570,7 @@ meta_data <-  names(seurat_object@meta.data)
     }
       #sceasy::convertFormat(seurat_object_temp, from="seurat", to = "anndata", outFile = file)
 
-#active assayをRNAにコピー
+#Copy active assay to RNA
     if (input$h5adActiveAssay != 'RNA'){
               seurat_object_temp@assays[["RNA"]] <- seurat_object@assays[[input$h5adActiveAssay]]
           }
@@ -7588,14 +7578,14 @@ meta_data <-  names(seurat_object@meta.data)
     print("Before meta.data check:")
     print(colnames(seurat_object_temp@meta.data))
 
-#エラー回避 なぜこれで動くのかは不明
+#Error workaround - unknown why this works
 meta <- seurat_object_temp[[]]
 seurat_object_temp[[]] <- meta
     print("Final meta.data check:")
     print(colnames(seurat_object_temp@meta.data))
-# v5対応
+# v5 support
 if (is_assay5(seurat_object)) {
-    # Assay5の場合、JoinLayersしてからAssayに変換
+    # For Assay5, join layers then convert to Assay
     seurat_object_temp <- JoinLayers(seurat_object_temp, assay = input$h5adActiveAssay)
     seurat_object_temp[["RNA3"]] <- as(object =seurat_object_temp[[input$h5adActiveAssay]], Class = "Assay")
 
@@ -7654,7 +7644,7 @@ if (is_assay5(seurat_object)) {
             }
 
 
-      # countがある場合は保存するように変更
+      # Changed to save when counts are present
       if (!is.null(seurat_object_temp[["RNA"]]$counts)) {
             if (length(seurat_object_temp[["RNA"]]$counts) > 0 && !input$h5adForCellxgene) {
               seurat2ann(seurat_object_temp, outFile= "seurat_temp.h5ad",  main_layer = "data", transfer_layers = "counts", full = !input$h5adForCellxgene)
@@ -7665,25 +7655,25 @@ if (is_assay5(seurat_object)) {
 
     }
 
-    # Python経由でCSR変換 + 圧縮
+    # CSR conversion + compression via Python
 py_run_string("
 import anndata as ad
 import scipy.sparse
 
 adata = ad.read_h5ad('seurat_temp.h5ad')
 
-# より効率的なCSR変換
+# More efficient CSR conversion
 if scipy.sparse.issparse(adata.X):
     adata.X = adata.X.tocsr()
     print(f'Main matrix: {adata.X.format} format, shape: {adata.X.shape}')
 
-# レイヤーの変換
+# Layer conversion
 for layer_name in list(adata.layers.keys()):
     if scipy.sparse.issparse(adata.layers[layer_name]):
         adata.layers[layer_name] = adata.layers[layer_name].tocsr()
         print(f'Layer {layer_name}: converted to CSR')
 
-# 圧縮保存
+# Compressed save
 adata.write_h5ad('seurat_csr_compressed.h5ad', compression='gzip')
 print('Successfully saved with CSR format and gzip compression')
 ")
@@ -7735,31 +7725,31 @@ print('Successfully saved with CSR format and gzip compression')
     tryCatch({
         file_selected <-parseSavePath(volumes2, input$saveH5ADfile)
         if (grepl("[%*$()<>:|/\\ ]", as.character(file_selected$name))) {
-          showNotification("ファイル名に使えない文字を含んでいます", type='error')
+          showNotification("The filename contains invalid characters", type='error')
          return() }
         print(as.character(file_selected$datapath))
               withProgress(message = 'This takes several minutes',{
             seurat_object@meta.data$seurat_clusters <<- Idents(seurat_object)
-            # NAを含むmeta.dataを除く
+            # Exclude meta.data containing NA
             seurat_object_temp <- seurat_object
             if (!input$h5adNA){
               seurat_object_temp@meta.data <- seurat_object@meta.data[,colSums(is.na(seurat_object@meta.data)) == 0]
             }
-            seurat_object_temp@meta.data$Cell_id <- NULL # cell.idは除く
+            seurat_object_temp@meta.data$Cell_id <- NULL # Remove cell.id
 
 #              sceasy::convertFormat(seurat_object_temp, from="seurat", to = "anndata", outFile = as.character(file_selected$datapath))
   print(file_selected)
 
-#active assayをRNAにコピー
+#Copy active assay to RNA
             if (input$h5adActiveAssay != 'RNA'){
               seurat_object_temp@assays[["RNA"]] <- seurat_object@assays[[input$h5adActiveAssay]]
           }
 
-#エラー回避 なぜこれで動くのかは不明
+#Error workaround - unknown why this works
 meta <- seurat_object_temp[[]]
 seurat_object_temp[[]] <- meta
 
-# v5対応
+# v5 support
     if ( class(seurat_object_temp@assays[[DefaultAssay(seurat_object)]]) == 'Assay5' ) {
 
     seurat_object_temp[["RNA3"]] <- as(object =seurat_object_temp[[input$h5adActiveAssay]], Class = "Assay")
@@ -7774,7 +7764,7 @@ seurat_object_temp[[]] <- meta
 
     } else { #v3 assay
 
-      # countがある場合は保存するように変更
+      # Changed to save when counts are present
       if (!is.null(seurat_object_temp[["RNA"]]$counts)) {
             if (length(seurat_object_temp[["RNA"]]$counts) > 0 && !input$h5adForCellxgene) {
                         seurat2ann(seurat_object_temp, outFile="seurat_temp.h5ad",  main_layer = "data", transfer_layers = "counts", full = !input$h5adForCellxgene)
@@ -7790,24 +7780,24 @@ seurat_object_temp[[]] <- meta
 
 output_file <- as.character(file_selected$datapath)
 
-# Python経由でCSR変換 + 圧縮
+# CSR conversion + compression via Python
 py_run_string(paste0("
 import anndata as ad
 import scipy.sparse
 adata = ad.read_h5ad('seurat_temp.h5ad')
 
-# より効率的なCSR変換
+# More efficient CSR conversion
 if scipy.sparse.issparse(adata.X):
     adata.X = adata.X.tocsr()
     print(f'Main matrix: {adata.X.format} format, shape: {adata.X.shape}')
 
-# レイヤーの変換
+# Layer conversion
 for layer_name in list(adata.layers.keys()):
     if scipy.sparse.issparse(adata.layers[layer_name]):
         adata.layers[layer_name] = adata.layers[layer_name].tocsr()
         print(f'Layer {layer_name}: converted to CSR')
 
-# 圧縮保存
+# Compressed save
 adata.write_h5ad('", output_file, "', compression='gzip')
 print('Successfully saved with CSR format and gzip compression')
 "))
@@ -7861,9 +7851,9 @@ content = function(file){
   print(folder_selected)
   print("zip_file name")
   print(zip_name)
-  myDir = tempdir() # temporary folderがどこかを得る
+  myDir = tempdir() # Get location of temporary folder
   withProgress(message = 'Zipping files...', value = 1, {
-    zip::zip(zipfile = file, files = folder_selected, mode = "cherry-pick") # temp folderにzip fileを作る zip::zipでないとmodeが指定できない。
+    zip::zip(zipfile = file, files = folder_selected, mode = "cherry-pick") # Create zip file in temp folder - must use zip::zip to specify mode
   })
   },
   contentType = "application/zip"
@@ -7978,7 +7968,7 @@ observeEvent(input$confirmRefresh, {
     {
       tryCatch( {
           print(input$utilitiesClusterReorder)
-          #確実にfactor型にしておかないとうまくいかない
+          #Must ensure it is factor type or it will not work
           seurat_object@meta.data[, input$utilitiesReorderIdent] <<- as.factor(seurat_object@meta.data[, input$utilitiesReorderIdent])
           seurat_object@meta.data[, input$utilitiesReorderIdent] <<- factor(x = seurat_object@meta.data[, input$utilitiesReorderIdent], levels = input$utilitiesClusterReorder)
 #          seurat_object@active.ident <<- factor(x = seurat_object@active.ident, levels = input$utilitiesClusterReorder)
@@ -8018,10 +8008,10 @@ observeEvent(input$confirmRefresh, {
            } else{
             showNotification("No cluster to remove")
            }
-          seurat_object@meta.data$seurat_clusters <<- as.factor(Idents(seurat_object)) #こうしないとseurat_objectにゼロのクラスターが残存する
+          seurat_object@meta.data$seurat_clusters <<- as.factor(Idents(seurat_object)) #Without this, zero clusters remain in seurat_object
          })
 
-      seurat_object@meta.data <<- droplevels(seurat_object@meta.data) #不要なレベルを除く
+      seurat_object@meta.data <<- droplevels(seurat_object@meta.data) #Remove unnecessary levels
       showNotification("Finished deleting the cluster.")
  #     init_seurat_object <<- seurat_object
       }, error = function(e) {
@@ -8040,7 +8030,7 @@ observeEvent(input$confirmRefresh, {
           print(input$utilitiesSubsetCluster)
           str(input$utilitiesSubsetCluster)
           seurat_object <<- subset(x = seurat_object, idents = input$utilitiesSubsetCluster, invert = FALSE)
-          seurat_object@meta.data$seurat_clusters <<- as.factor(Idents(seurat_object)) #こうしないとseurat_objectにゼロのクラスターが残存する
+          seurat_object@meta.data$seurat_clusters <<- as.factor(Idents(seurat_object)) #Without this, zero clusters remain in seurat_object
          })
       seurat_object@meta.data <<- droplevels(seurat_object@meta.data)
       showNotification("Finished subsetting the cluster.")
@@ -8075,7 +8065,7 @@ observeEvent(input$confirmRefresh, {
               cells <- c(cells, cell_name)
             }
           seurat_object <<- subset(seurat_object, cells = cells)
-          seurat_object@meta.data$seurat_clusters <<- as.factor(Idents(seurat_object)) #こうしないとseurat_objectにゼロのクラスターが残存する
+          seurat_object@meta.data$seurat_clusters <<- as.factor(Idents(seurat_object)) #Without this, zero clusters remain in seurat_object
       showNotification("Finished downsampling the clusters.")
 #      init_seurat_object <<- seurat_object
       }, error = function(e) {
@@ -8089,7 +8079,7 @@ observeEvent(input$confirmRefresh, {
   observeEvent(input$utilitiesConfirmChangeCluster, {
             tryCatch( {
     seurat_object$seurat_clusters <<- seurat_object@meta.data[, input$utilitiesActiveClusters]
-# NAチェックと警告
+# NA check and warning
 if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
   showNotification(
     paste("Warning: seurat_clusters contains", sum(is.na(seurat_object$seurat_clusters)), "NA values"),
@@ -8114,7 +8104,7 @@ if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
         tryCatch( {
     seurat_object$seurat_clusters <<- seurat_object@meta.data[, input$utilitiesActiveClusters3]
 
-# NAチェックと警告
+# NA check and warning
 if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
   showNotification(
     paste("Warning: seurat_clusters contains", sum(is.na(seurat_object$seurat_clusters)), "NA values"),
@@ -8142,7 +8132,7 @@ if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
           print('utilitiesConfirmChangeCluster4')
     seurat_object$seurat_clusters <<- seurat_object@meta.data[, input$utilitiesActiveClusters4]
 
-# NAチェックと警告
+# NA check and warning
 if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
   showNotification(
     paste("Warning: seurat_clusters contains", sum(is.na(seurat_object$seurat_clusters)), "NA values"),
@@ -8336,7 +8326,7 @@ if (str_detect(i, "FindNeighbors")) {
 } 
 }
       output$ClusterDim <- renderText({
-         # 最後の改行を削除
+         # Remove the last newline
          sub("\n$", "", t)
       })
 
@@ -8355,7 +8345,7 @@ if (str_detect(i, "FindNeighbors")) {
 } 
 }
       output$ClusterDim2 <- renderText({
-         # 最後の改行を削除
+         # Remove the last newline
          sub("\n$", "", t)
       })
 
@@ -8374,7 +8364,7 @@ if (str_detect(i, "FindNeighbors")) {
 } 
 }
       output$ClusterDim3 <- renderText({
-         # 最後の改行を削除
+         # Remove the last newline
          sub("\n$", "", t)
       })
 
@@ -8399,7 +8389,7 @@ observeEvent(input$sessionInfo, {
       genes.no.mt <- dplyr::setdiff(rownames(seurat_object[[DefaultAssay(seurat_object)]]$data), mt.genes)
       seurat_object <<- subset(x = seurat_object, features =genes.no.mt)
       if (!is_assay5(seurat_object)){
-      if (dim(seurat_object[[DefaultAssay(seurat_object)]]@meta.features)[2] != 0 ) { # meta featuresにデータがあるとき。本来row nameだけ
+      if (dim(seurat_object[[DefaultAssay(seurat_object)]]@meta.features)[2] != 0 ) { # When there is data in meta.features - originally only row names
       seurat_object[[DefaultAssay(seurat_object)]]@meta.features <<- data.frame(row.names=genes.no.mt) }
   }
 #      init_seurat_object <<- seurat_object
@@ -8434,7 +8424,7 @@ observeEvent(input$sessionInfo, {
       print(genes.no.rp)
       seurat_object <<- subset(x = seurat_object, features = genes.no.rp)
             if (!is_assay5(seurat_object)){
-      if (dim(seurat_object[[DefaultAssay(seurat_object)]]@meta.features)[2] != 0 ) { # meta featuresにデータがあるとき。本来row nameだけ
+      if (dim(seurat_object[[DefaultAssay(seurat_object)]]@meta.features)[2] != 0 ) { # When there is data in meta.features - originally only row names
       seurat_object[[DefaultAssay(seurat_object)]]@meta.features <<- data.frame(row.names=genes.no.rp) }
  #           init_seurat_object <<- seurat_object
 }
@@ -8460,12 +8450,12 @@ observeEvent(input$sessionInfo, {
       tryCatch({
  withProgress(message = 'This may take several minutes',{
 
-  # メタデータを取得
+  # Get metadata
   metadata <- seurat_object@meta.data
   
-  # 全ての列に対して処理
+  # Process all columns
   for (col in colnames(metadata)) {
-    # Cell_id列はスキップ（常にcharacter）
+    # Skip Cell_id column (always character)
     if (col == "Cell_id") next
     
     col_data <- as.character(metadata[[col]])
@@ -8475,7 +8465,7 @@ observeEvent(input$sessionInfo, {
     if (length(non_na_values) > 0) {
       numeric_test <- suppressWarnings(as.numeric(non_na_values))
       
-      # percent.mtは強制的にnumeric
+      # Force percent.mt to numeric
       if (grepl("percent\\.mt", col, ignore.case = TRUE)) {
         metadata[[col]] <- suppressWarnings(as.numeric(col_data_clean))
         print(paste(col, ": forced to numeric (percent.mt column)"))
@@ -8483,18 +8473,18 @@ observeEvent(input$sessionInfo, {
       }
       
       if (all(!is.na(numeric_test))) {
-        # 数値に変換可能な場合
+        # When convertible to numeric
         unique_count <- length(unique(non_na_values))
         total_count <- length(non_na_values)
         uniqueness_ratio <- unique_count / total_count
         
-        # 連続値パターン
+        # Continuous value patterns
         continuous_patterns <- c("percent\\.", "pct\\.", "^nCount_", "^nFeature_", 
                                 "_score$", "_expression$", "^log", "^scale")
         is_continuous <- any(sapply(continuous_patterns, function(pattern) 
                                    grepl(pattern, col)))
         
-        # カテゴリカルパターン
+        # Categorical patterns
         categorical_patterns <- c("_clusters$", "cluster", "^res\\.", "louvain", 
                                  "leiden", "ident", "group", "batch", "sample")
         is_categorical <- any(sapply(categorical_patterns, function(pattern) 
@@ -8517,33 +8507,33 @@ observeEvent(input$sessionInfo, {
                      "levels, ratio:", round(uniqueness_ratio, 2), ")"))
         }
       } else {
-        # 文字列データの処理
+        # Process string data
         unique_count <- length(unique(non_na_values))
         total_count <- length(non_na_values)
         uniqueness_ratio <- unique_count / total_count
-        
-        if (col %in% c("Cell_id", "barcode", "sample_id") ||  
+
+        if (col %in% c("Cell_id", "barcode", "sample_id") ||
             uniqueness_ratio > 0.5) {
-          # characterのまま（type.convertは使わない）
+          # Keep as character (do not use type.convert)
           metadata[[col]] <- col_data_clean
-          print(paste(col, ": kept as character (unique ratio:", 
+          print(paste(col, ": kept as character (unique ratio:",
                      round(uniqueness_ratio, 2), ")"))
         } else {
-          # factorに変換
+          # Convert to factor
           metadata[[col]] <- factor(col_data_clean)
           print(paste(col, ": converted to factor (", unique_count, "levels)"))
         }
       }
     } else {
-      # 全てNAの場合
+      # All NA case
       print(paste(col, ": all NA/empty - kept as is"))
     }
   }
   
-  # グローバル変数のseurat_objectを更新
+  # Update global variable seurat_object
   seurat_object@meta.data <<- metadata
-  
-  # 型変換後の確認
+
+  # Verify after type conversion
   print("\nFinal column types:")
   sapply(seurat_object@meta.data, class)
       # Update UI
@@ -8745,7 +8735,7 @@ for (red in input$deleteReduc) {
       genes.no.mtrp <- dplyr::setdiff(rownames(seurat_object[[DefaultAssay(seurat_object)]]$data), mtRPS.genes)
       seurat_object <<- subset(x = seurat_object, features =genes.no.mtrp)
       if (!is_assay5(seurat_object)){
-      if (dim(seurat_object[[DefaultAssay(seurat_object)]]@meta.features)[2] != 0 ) { # meta featuresにデータがあるとき。本来row nameだけ
+      if (dim(seurat_object[[DefaultAssay(seurat_object)]]@meta.features)[2] != 0 ) { # When there is data in meta.features - originally only row names
       seurat_object[[DefaultAssay(seurat_object)]]@meta.features <<- data.frame(row.names=genes.no.mtrp) }
   }
  #     init_seurat_object <<- seurat_object
@@ -8799,7 +8789,7 @@ print(length(clean_cells))
     if(!identical(seurat_object@active.ident, NULL) )
     {
       tryCatch( {
- #       print( seurat_object[[DefaultAssay(seurat_object)]]['counts']) このパターンで何故かアクセスできない
+ #       print( seurat_object[[DefaultAssay(seurat_object)]]['counts']) # For some reason this pattern cannot access the data
 
  if (input$subsetGeneCount =='counts'){
   print('counts')
@@ -8853,7 +8843,7 @@ find_10x_directories <- function(parent_dir) {
   # Filter for sample_filtered_feature_bc_matrix
   filtered_dirs <- fs::path_filter(all_dirs, regexp = "filtered_feature_bc_matrix$")
 
-#開始するディレクトリーも含む
+# Include the starting directory as well
  # Check if the parent directory itself matches the pattern
   if (grepl("filtered_feature_bc_matrix$", parent_dir)) {
     filtered_dirs <- c(parent_dir, filtered_dirs)
@@ -8870,26 +8860,26 @@ find_10x_directories <- function(parent_dir) {
   cat("Found", length(filtered_dirs), "filtered_feature_bc_matrix directories\n")
 
     
-# パスを分割する関数
+# Function to split paths
 split_path <- function(path) {
   strsplit(path, "/")[[1]]
 }
-    
-    # 全てのパスを分割
+
+    # Split all paths
 split_paths <- lapply(filtered_dirs, split_path)
 
-# 共通部分と相違部分を特定
+# Identify common and different parts
 common_parts <- Reduce(intersect, split_paths)
 different_parts <- lapply(split_paths, function(x) setdiff(x, common_parts))
 
-# 相違部分を抽出
+# Extract the different parts
 filtered_name <- unlist(different_parts)
 names(result$filtered) <- filtered_name
 return(result)
 }
 
 extract_barcode <- function(cell_ids) {
-  # 正規表現を使用してバーコード部分を抽出
+  # Extract barcode portion using regex
   barcodes <- sub(".*_([ACGT]+)-[12]$", "\\1", cell_ids)
   return(barcodes)
 }
@@ -8910,7 +8900,7 @@ print(tod)
 
 print('length toc')
 print(length(toc))
-if (length(toc)==2){ #hash対応
+if (length(toc)==2){ #hash support
 toc <- toc$`Gene Expression`
 tod <- tod$`Gene Expression`
 }
@@ -8926,7 +8916,7 @@ row.names(meta) <- extract_barcode(row.names(meta))
 sc = setClusters(sc, setNames(meta[[input$SoupIdent]], rownames(meta)))
 sc = autoEstCont(sc)
 out = adjustCounts(sc)
-# outの細胞名をもとに戻す
+# Restore cell names in out
 colnames(out) <- colnames(seurat_object@assays[[DefaultAssay(seurat_object)]]$counts)
 seurat_object@assays[[DefaultAssay(seurat_object)]]$counts <<- NULL
 seurat_object@assays[[DefaultAssay(seurat_object)]]$counts <<- out
@@ -9352,7 +9342,7 @@ withProgress(message = 'Calculation in progress', value=0.1, {
 
             # HTODemux
             if (input$run_HTODemux) {
-              tryCatch({ #これがすでにdemultiplexされたデータだとエラーになる カウントがゼロの細胞が多いため。
+              tryCatch({ # This will error if data is already demultiplexed; too many cells with zero counts.
                 seurat_object <<- HTODemux(seurat_object, assay = "HTO", positive.quantile = 0.99)
                   showNotification("Seurat HTODemux classifications are added to hash.ID", type = 'message', duration = 100)
                },  error = function(e){
@@ -9365,7 +9355,7 @@ withProgress(message = 'Calculation in progress', value=0.1, {
 				seurat_object[['HTOnew']] <<- new_assay
 				seurat_object <<- NormalizeData(seurat_object, assay = "HTOnew", normalization.method = "CLR")
 				seurat_object <<- HTODemux(seurat_object, assay = "HTOnew", positive.quantile = 0.99)
-				need_to_add <- TRUE # demuxmixでも追加必要
+				need_to_add <- TRUE # Also need to add for demuxmix
 
 			      showNotification("Seurat HTODemux classifications are added to hash.ID", type = 'message', duration = 100)
 				},  error = function(e){
@@ -9380,7 +9370,7 @@ withProgress(message = 'Calculation in progress', value=0.1, {
 
 			# MULTIseqDemux
 			if (input$run_MULTIseqDemux) {
-			  tryCatch({ #これがすでにdemultiplexされたデータだとエラーになる カウントがゼロの細胞が多いため。
+			  tryCatch({ # This will error if data is already demultiplexed; too many cells with zero counts.
                 seurat_object <<- MULTIseqDemux(seurat_object, assay = "HTO")
               showNotification("MULTIseqDemux classifications are added to MULTI_classification", type = 'message', duration = 100)
                },  error = function(e){
@@ -9392,7 +9382,7 @@ withProgress(message = 'Calculation in progress', value=0.1, {
 				seurat_object[['HTOnew']] <<- new_assay
 				seurat_object <<- NormalizeData(seurat_object, assay = "HTOnew", normalization.method = "CLR")
 				seurat_object <<- MULTIseqDemux(seurat_object, assay = "HTOnew")
-				need_to_add <- TRUE # demuxmixでも追加必要
+				need_to_add <- TRUE # Also need to add for demuxmix
 			      showNotification("MULTIseqDemux classifications are added to MULTI_classification", type = 'message', duration = 100)
 				},  error = function(e){
 					showNotification("MULTIseqDemux error")
@@ -9440,7 +9430,7 @@ withProgress(message = 'Calculation in progress', value=0.1, {
           hto <- as.matrix(seurat_object@assays$HTO$counts[])
       }
           rna <- as.vector(colSums(seurat_object[[DefaultAssay(seurat_object)]]$counts))
-          set.seed(270123) #これがないとリモートではエラーになる
+          set.seed(270123) # Without this, remote execution will error
           incProgress(0.1)
 
           tryCatch({
@@ -9548,7 +9538,7 @@ withProgress(message = 'Calculation in progress', value=0.1, {
             reduction.name = "hto_umap", seed.use = 42, verbose = FALSE)
 
           output$hashDemuxUMAP <- renderPlot({
-            # sampleBC で色分け（Doublet は Doublet 表記に統一）
+            # Color code by sampleBC (Doublet is standardized as "Doublet")
             plot_labels <- as.character(seurat_object$sampleBC)
             plot_labels[seurat_object$classification == "Doublet"] <- "Doublet"
             seurat_object$hashDemux_plot_label <<- plot_labels
@@ -9568,7 +9558,7 @@ withProgress(message = 'Calculation in progress', value=0.1, {
           output$hashDemuxHeatmap <- renderPlot({
             hto_data <- GetAssayData(seurat_object, assay = assay_name, layer = "data")
             hto_matrix <- as.matrix(hto_data)
-            # sampleBC ごとの平均発現
+            # Average expression per sampleBC
             sample_labels <- as.character(seurat_object$sampleBC)
             sample_labels[seurat_object$classification == "Doublet"] <- "Doublet"
             unique_labels <- sort(unique(sample_labels))
@@ -10048,17 +10038,17 @@ withProgress(message = 'Calculation in progress', value=0.1, {
               showNotification("Demultiplexing error")
               showNotification(paste("Error :  ", e), type = 'error', duration=200)
             }
-          ) # tryCatch (7647行目) の終わり
-        }) # withProgress (7644行目) の終わり
-        } # if (!is.null(seurat_object@assays$HTO)) (7642行目) の終わり
+          ) # End of tryCatch
+        }) # End of withProgress
+        } # End of if (!is.null(seurat_object@assays$HTO))
     }, error = function(e){
       showNotification(paste("Error :  ", e), type = 'error', duration=200)
-    }) # tryCatch (7640行目) の終わり
-})  # observeEvent (7639行目) の終わり
+    }) # End of tryCatch
+})  # End of observeEvent
 
 
    observeEvent(input$confirmDiet, {
- # これだとサイズ変わらない   seurat_object <<- DietSeurat(seurat_object, scale.data = TRUE, assays = 'RNA', dimreducs = names(seurat_object@reductions) )
+ # Size doesn't change with this   seurat_object <<- DietSeurat(seurat_object, scale.data = TRUE, assays = 'RNA', dimreducs = names(seurat_object@reductions) )
  tryCatch({   seurat_object <<- DietSeurat(seurat_object, assays = DefaultAssay(seurat_object) )
 
  #    init_seurat_object  <<- seurat_object
@@ -10094,21 +10084,21 @@ withProgress(message = 'Calculation in progress', value=0.1, {
             sep <- '\t'
           }
           
-          # 一時的なTSVファイルを作成
+          # Create temporary TSV file
           temp_tsv <- tempfile(fileext = paste0(".",input$typeExp))
           write.table(expr, temp_tsv, sep = sep, quote = FALSE, col.names = NA)
           
           incProgress(0.3, detail = "Creating TSV file")
           
-          # ZIPファイル内のTSVファイル名を設定
+          # Set TSV filename inside ZIP file
           tsv_filename <- paste0("Expr_", format(Sys.Date(), "%Y%m%d"), ".", input$typeExp)
           
-          # TSVファイルをZIP圧縮（ファイル名を指定）
+          # Compress TSV file to ZIP (with filename specified)
           zip(zipfile = file, files = setNames(temp_tsv, tsv_filename))
           
           incProgress(0.4, detail = "Compressing file")
           
-          # 一時ファイルを削除
+          # Delete temporary file
           unlink(temp_tsv)
         }, error = function(e) {
           showNotification(paste("Error: ", e$message), type = 'error', duration = NULL)
@@ -10201,27 +10191,27 @@ observeEvent(input$loadCellrangerAnnotate, {
     file_selected <- parseFilePaths(volumes, input$cellrangerAnnotateFile)
     file_path <- as.character(file_selected$datapath)
 
-    # cell_types.csv を読み込み (barcode が named column)
+    # Read cell_types.csv (barcode is a named column)
     meta <- read.csv(file_path, stringsAsFactors = FALSE)
 
-    # barcode 列をチェック
+    # Check barcode column
     if (!"barcode" %in% colnames(meta)) {
       removeModal()
       showNotification("barcode column not found in file", type = "error")
       return()
     }
 
-    # barcode を rownames に設定
+    # Set barcode as rownames
     rownames(meta) <- meta$barcode
     meta$barcode <- NULL
-    # umi_count は既存の nCount_RNA と重複するので除外
+    # Exclude umi_count as it duplicates existing nCount_RNA
     meta$umi_count <- NULL
 
-    # 既存メタデータ
+    # Existing metadata
     meta_org <- seurat_object[[]]
     meta_org['meta_org.row.names'] <- row.names(meta_org)
 
-    # barcode マッチング
+    # Barcode matching
     current_cells <- rownames(meta_org)
     meta_cells <- rownames(meta)
 
@@ -10234,7 +10224,7 @@ observeEvent(input$loadCellrangerAnnotate, {
         paste("Exact match:", exact_matched, "/", length(meta_cells), "cells"),
         type = "message", duration = 5)
     } else {
-      # 2. barcode extraction fallback
+      # 2. barcode extraction fallback (try extracting barcode portion)
       extract_barcode <- function(cell_names) {
         barcodes <- sub("^.*_", "", cell_names)
         barcodes <- gsub("-[0-9]+$", "", barcodes)
@@ -10252,7 +10242,7 @@ observeEvent(input$loadCellrangerAnnotate, {
         return()
       }
 
-      # meta の rownames を current_cells に合わせる
+      # Match meta rownames to current_cells
       new_rownames <- barcode_to_current[meta_barcodes]
       valid <- !is.na(new_rownames)
       meta <- meta[valid, , drop = FALSE]
@@ -10263,7 +10253,7 @@ observeEvent(input$loadCellrangerAnnotate, {
         type = "message", duration = 5)
     }
 
-    # 新規カラムのみ追加
+    # Add only new columns
     new_columns <- setdiff(colnames(meta), colnames(meta_org))
     if (length(new_columns) == 0) {
       removeModal()
@@ -10282,7 +10272,7 @@ observeEvent(input$loadCellrangerAnnotate, {
     meta_new$meta_org.row.names <- NULL
     meta_new <- meta_new[row.names(meta_org), ]
 
-    # cell type カラムは factor に変換
+    # Convert cell type column to factor
     for (col in new_columns) {
       if (col %in% colnames(meta_new)) {
         vals <- meta_new[[col]]
@@ -10294,7 +10284,7 @@ observeEvent(input$loadCellrangerAnnotate, {
       }
     }
 
-    # Seurat に適用
+    # Apply to Seurat object
     seurat_object[[]] <<- meta_new
     updateMetadata()
     updateSelInpColor()
@@ -10474,36 +10464,36 @@ for (col in new_columns) {
       numeric_test <- suppressWarnings(as.numeric(non_na_values))
       
       if (all(!is.na(numeric_test))) {
-        # 数値に変換可能な場合でも、unique値で判定
+        # Even if convertible to numeric, judge by unique values
         unique_count <- length(unique(non_na_values))
         total_count <- length(non_na_values)
         uniqueness_ratio <- unique_count / total_count
-        
+
         if (uniqueness_ratio > 0.5) {
-          # unique値が多い → 真の数値データ
+          # Many unique values → true numeric data
           meta_new[[col]] <- suppressWarnings(as.numeric(col_data_clean))
-          print(paste(col, ": converted to numeric (unique ratio:", 
+          print(paste(col, ": converted to numeric (unique ratio:",
                      round(uniqueness_ratio, 2), ")"))
         } else {
-          # unique値が少ない → カテゴリカルな数値（クラスターなど）
+          # Few unique values → categorical numeric (like clusters)
           meta_new[[col]] <- factor(col_data_clean)
-          print(paste(col, ": converted to factor (numeric but categorical,", 
+          print(paste(col, ": converted to factor (numeric but categorical,",
                      unique_count, "levels, ratio:", round(uniqueness_ratio, 2), ")"))
         }
       } else {
-        # 文字列データの処理
+        # Character data processing
         unique_count <- length(unique(non_na_values))
         total_count <- length(non_na_values)
         uniqueness_ratio <- unique_count / total_count
         
-        if (col %in% c("Cell_id", "barcode", "sample_id") ||  
+        if (col %in% c("Cell_id", "barcode", "sample_id") ||
             uniqueness_ratio > 0.5) {
-          # as.is = TRUE (characterのまま)
+          # as.is = TRUE (keep as character)
           meta_new[[col]] <- type.convert(col_data_clean, as.is = TRUE)
-          print(paste(col, ": kept as character (unique ratio:", 
+          print(paste(col, ": kept as character (unique ratio:",
                      round(uniqueness_ratio, 2), ")"))
         } else {
-          # as.is = FALSE (factorに変換)
+          # as.is = FALSE (convert to factor)
           meta_new[[col]] <- type.convert(col_data_clean, as.is = FALSE)
           print(paste(col, ": converted to factor (", unique_count, "levels)"))
         }
@@ -10537,28 +10527,28 @@ for (col in new_columns) {
 ####=============Spatial Utility
 
 
-# 基本的な画像の読み込みと座標範囲の取得
+# Basic image loading and coordinate range retrieval
 observeEvent(input$ShowSpatialImage, {
   tryCatch({
   withProgress(message = 'Loading data...', {
     incProgress(0.2, detail = "Getting coordinates")
     
-    # 空間座標を取得
+    # Get spatial coordinates
     coord_data <- GetTissueCoordinates(seurat_object, scale = "lowres")
 
-    # データセット名を取得
+    # Get dataset name
     img_name <- names(seurat_object@images)[1]
-    # オブジェクトのクラス確認
+    # Check object class
     img_class <- class(seurat_object@images[[img_name]])[1]
-    
-    # VisiumV2フォーマットの場合、x/yをimagerow/imagecolとして扱う
+
+    # For VisiumV2 format, treat x/y as imagerow/imagecol
     if (img_class == "VisiumV2") {
       print("VisiumV2")
-      # VisiumV2では、x/y座標を使用
+      # For VisiumV2, use x/y coordinates
       x_col <- "x"
       y_col <- "y"
     } else {
-      # その他のフォーマット（VisiumV1など）ではimagerow/imagecolを使用
+      # For other formats (VisiumV1, etc.), use imagerow/imagecol
       x_col <- "imagecol"
       y_col <- "imagerow"
     }
@@ -10569,12 +10559,12 @@ observeEvent(input$ShowSpatialImage, {
     )
     img_width <<- dim(img_raster)[2]
     img_height <<- dim(img_raster)[1]
-    # 座標範囲の計算
+    # Calculate coordinate range
     spatial_x_range <- range(coord_data[[x_col]])
     spatial_y_range <- range(coord_data[[y_col]])
-    
-    # 入力欄を更新
-    if (input$FlipXY){ #XY flipに対応
+
+    # Update input fields
+    if (input$FlipXY){ # Support XY flip
     updateSliderInput(session, "spatial_x_min", 
                       value = round(spatial_y_range[1]),
                       min = floor(spatial_y_range[1]), 
@@ -10616,7 +10606,7 @@ observeEvent(input$ShowSpatialImage, {
                       max = ceiling(spatial_y_range[2])  )
     }
 
-    if (input$FlipXY){ #XY flipに対応 
+    if (input$FlipXY){ # Support XY flip
     cells_in_region <- rownames(coord_data)[
       coord_data[ x_col ] >= img_height - input$spatial_y_max & 
       coord_data[ x_col ] <= img_height - input$spatial_y_min &
@@ -10631,8 +10621,9 @@ observeEvent(input$ShowSpatialImage, {
       ]
     }
 
-   
-    # 選択情報を表示
+
+
+    # Display selection information
     output$spatial_selection_info <- renderPrint({
       cat(sprintf("Available coordinate range:\n"))
       cat(sprintf("X range: %.2f to %.2f\n", spatial_x_range[1], spatial_x_range[2]))
@@ -10643,7 +10634,7 @@ observeEvent(input$ShowSpatialImage, {
     
     incProgress(0.4, detail = "Loading image data")
     
-    # SpatialImageを取得
+    # Get SpatialImage
     DefaultAssay(seurat_object) <- "Spatial"
     
     
@@ -10651,16 +10642,16 @@ observeEvent(input$ShowSpatialImage, {
     showNotification("It may take a while to show plot...")
 
     
-    # プロットを表示
+    # Display plot
     output$spatial_plot <-  renderPlot({
 
-    # 余白を削除
+    # Remove margins
     par(mar = c(0, 0, 0, 0))
-    
-    # イメージを表示
+
+    # Display image
     plot(img_raster, axes = FALSE, ann = FALSE)
-    
-    # 矩形を追加（Y座標補正）
+
+    # Add rectangle (Y coordinate correction)
     rect(
       xleft = input$spatial_x_min,
       ybottom = input$spatial_y_max, 
@@ -10685,32 +10676,32 @@ observeEvent(input$ShowSpatialImage, {
    })
 
 
-# サブセット確定ボタンのイベント
+# Event for subset confirmation button
 observeEvent(input$spatial_preview_subsetting, {
   req(input$spatial_x_min, input$spatial_x_max, input$spatial_y_min, input$spatial_y_max)
   tryCatch({
   
   withProgress(message = 'Subsetting...', {
     incProgress(0.2, detail = "Selecting cells")
-        # 空間座標を取得
-   # 空間座標を取得
+        # Get spatial coordinates
+   # Get spatial coordinates
     coord_data <- GetTissueCoordinates(seurat_object, scale = "lowres")
-        # データセット名を取得
+        # Get dataset name
     img_name <- names(seurat_object@images)[1]
-    # オブジェクトのクラス確認
+    # Check object class
     img_class <- class(seurat_object@images[[img_name]])[1]
-    # VisiumV2フォーマットの場合、x/yをimagerow/imagecolとして扱う
+    # For VisiumV2 format, treat x/y as imagerow/imagecol
     if (img_class == "VisiumV2") {
       print("VisiumV2")
-      # VisiumV2では、x/y座標を使用
+      # For VisiumV2, use x/y coordinates
       x_col <- "x"
       y_col <- "y"
     } else {
-      # その他のフォーマット（VisiumV1など）ではimagerow/imagecolを使用
+      # For other formats (VisiumV1, etc.), use imagerow/imagecol
       x_col <- "imagecol"
       y_col <- "imagerow"
     }
-    if (input$FlipXY){ #XY flipに対応 
+    if (input$FlipXY){ # Support XY flip
     cells_in_region <- rownames(coord_data)[
       coord_data[ x_col ] >= img_height - input$spatial_y_max & 
       coord_data[ x_col ] <= img_height - input$spatial_y_min &
@@ -10725,14 +10716,14 @@ observeEvent(input$spatial_preview_subsetting, {
       ]
     }
     
-    # セルが選択されていることを確認
+    # Confirm that cells are selected
     if (length(cells_in_region) > 0) {
       incProgress(0.4, detail = "Creating subset")
 
-      # seurat_objectを更新（確定）
+      # Update seurat_object (confirm)
      # sub <- subset(seurat_object, cells = cells_in_region)
 #      sub <- subset(sub, cells = cells_in_region)
-#なぜか上記のコードだとうまくいかない。直接seurat_objectをそうさするばあいはうまくいく
+# For some reason the above code doesn't work. Direct seurat_object operation works.
 
       incProgress(0.6, detail = "Updating UI")
 
@@ -10744,23 +10735,23 @@ observeEvent(input$spatial_preview_subsetting, {
       incProgress(0.8, detail = "Generating plots")
       showNotification("It may take a while to show plot...")
       
-      # 結果表示 - シンプルなポイントのみのプロット（高速化）
+      # Results display - simple points only plot (for speed)
   #    output$subset_plot <- renderPlot({
   #      p <- SpatialDimPlot(sub, crop = TRUE, pt.size.factor = 1, image.scale = "lowres")
    #     return(p)
     #  })
-        # 一時的なメタデータカラムを作成
+        # Create temporary metadata column
     temp_group <- rep("Not Selected", ncol(seurat_object))
     names(temp_group) <- colnames(seurat_object)
     temp_group[cells_in_region] <- "Selected"
-    
-    # メタデータに追加
+
+    # Add to metadata
     seurat_object$preview_selection <<- temp_group
-    
-    # Idents を更新（オプション）
+
+    # Update Idents (optional)
     Idents(seurat_object) <- "preview_selection"
-    
-    # プレビュープロットを表示
+
+    # Display preview plot
     output$subset_plot <- renderPlot({
       p <- SpatialDimPlot(seurat_object, 
                           group.by = "preview_selection", 
@@ -10771,15 +10762,15 @@ observeEvent(input$spatial_preview_subsetting, {
       return(p)
     })
     
-    # 情報表示
+    # Information display
     output$spatial_selection_info <- renderPrint({
       cat(sprintf("Preview: %d cells selected\n", length(cells_in_region)))
     })
 
       seurat_object$preview_selection <<- NULL
 
-      
-      # 最新の情報を表示
+
+      # Display latest information
       output$spatial_selection_info <- renderPrint({
         cat("Subsetting completed successfully\n")
         cat(sprintf("Number of cells in the final object: %d\n", ncol(seurat_object)))
@@ -10807,32 +10798,32 @@ observeEvent(input$spatial_preview_subsetting, {
 })
 
 
-# サブセット確定ボタンのイベント
+# Event for subset confirmation button
 observeEvent(input$spatial_confirm_subsetting, {
   req(input$spatial_x_min, input$spatial_x_max, input$spatial_y_min, input$spatial_y_max)
   tryCatch({
   withProgress(message = 'Subsetting...', {
     incProgress(0.2, detail = "Selecting cells")
     
-    # 空間座標を取得
+    # Get spatial coordinates
     coord_data <- GetTissueCoordinates(seurat_object, scale = "lowres")
-        # データセット名を取得
+        # Get dataset name
     img_name <- names(seurat_object@images)[1]
-    # オブジェクトのクラス確認
+    # Check object class
     img_class <- class(seurat_object@images[[img_name]])[1]
-    # VisiumV2フォーマットの場合、x/yをimagerow/imagecolとして扱う
+    # For VisiumV2 format, treat x/y as imagerow/imagecol
     if (img_class == "VisiumV2") {
       print("VisiumV2")
-      # VisiumV2では、x/y座標を使用
+      # For VisiumV2, use x/y coordinates
       x_col <- "x"
       y_col <- "y"
     } else {
-      # その他のフォーマット（VisiumV1など）ではimagerow/imagecolを使用
+      # For other formats (VisiumV1, etc.), use imagerow/imagecol
       x_col <- "imagecol"
       y_col <- "imagerow"
     }
 
-    if (input$FlipXY){ #XY flipに対応 
+    if (input$FlipXY){ # Support XY flip
     cells_in_region <- rownames(coord_data)[
       coord_data[ x_col ] >= img_height - input$spatial_y_max & 
       coord_data[ x_col ] <= img_height - input$spatial_y_min &
@@ -10846,28 +10837,28 @@ observeEvent(input$spatial_confirm_subsetting, {
       coord_data[ y_col ] <= img_height - input$spatial_y_min
       ]
     }
-    # セルが選択されていることを確認
+    # Confirm that cells are selected
     if (length(cells_in_region) > 0) {
       incProgress(0.4, detail = "Creating subset")
       
-      # seurat_objectを更新（確定）
+      # Update seurat_object (confirm)
       seurat_object <<- subset(seurat_object, cells = cells_in_region)
-      
+
       incProgress(0.6, detail = "Updating UI")
-      
-      # 必要な関数を呼び出してUIを更新
+
+      # Call necessary functions to update UI
       updateMetadata()
       updateSelInpColor()
       updateInputLRclusters()
-      
-      # 新しい座標データを取得
+
+      # Get new coordinate data
    #   new_coords <- GetTissueCoordinates(seurat_object)
    #   new_coords$ident <- as.factor(Idents(seurat_object)[rownames(new_coords)])
       
       incProgress(0.8, detail = "Generating plots")
       showNotification("It may take a while to show plot...", duration=60)
       
-      # 結果表示 - シンプルなポイントのみのプロット（高速化）
+      # Results display - simple points only plot (for speed)
       output$subset_plot <- renderPlot({
         p <- SpatialDimPlot(seurat_object, crop = TRUE, pt.size.factor = 1, image.scale = "lowres")
         return(p)
@@ -11047,8 +11038,8 @@ observeEvent(input$uploadCell, {
         session$sendCustomMessage("handler_finishLoader", "cellbender_loader")
         cellbender_running(FALSE)
         showNotification(
-          paste0("Output directory に既存の結果があります: ", basename(filtered_file_check),
-                 "\n出力先を変更するか、既存ファイルを削除してから再実行してください。"),
+          paste0("Output directory already contains results: ", basename(filtered_file_check),
+                 "\nPlease change the output directory or delete existing files and try again."),
           type = "warning", duration = NULL)
         return()
       }
@@ -11261,7 +11252,7 @@ observeEvent(input$uploadCell, {
         showModal(modalDialog(div('Analysis in Progress. This operation may take several minutes, please wait...', style='color:#ffffff; background-color:#222d32;'), footer = NULL, style = 'font-size:20px; text-align:center;position:absolute;')) #position:absolute;top:50%;left:50%
 
 # Calculate nCount and nFeature if they don't exist in metadata
-# nCount_RNA, nFeature_RNAがmetadataにない場合はcountsから計算する
+# If nCount_RNA, nFeature_RNA are not in metadata, calculate them from counts
 tryCatch({
   assay_name <- DefaultAssay(seurat_object)
   ncount_col <- paste0("nCount_", assay_name)
@@ -11311,13 +11302,13 @@ tryCatch({
   message(paste("Error calculating QC metrics:", e$message))
 })
 
-#QCClusterもここで設定する?
-updateSelectInput(session, "QCCluster", choices = (levels(seurat_object@meta.data[, input$qcColorBy]))) # QC用
+# Should QCCluster also be set here?
+updateSelectInput(session, "QCCluster", choices = (levels(seurat_object@meta.data[, input$qcColorBy]))) # For QC
 if (input$nopt) { pt.size = 0} else { pt.size=0.05}
 
 # DefaultAssay(seurat_object) <<- 'RNA'
 
-#ここで最初のときはinit_seurat_objectをコピーする
+# Copy init_seurat_object on the first run
 if (init_seurat_object_pass == 0 ){
   init_seurat_object <<- seurat_object
   init_seurat_object_pass <<- init_seurat_object_pass  + 1
@@ -11332,7 +11323,7 @@ print(init_seurat_object)
             p <- VlnPlot(init_seurat_object, features = c(paste0("nFeature_", DefaultAssay(init_seurat_object))), pt.size = pt.size, group.by = input$qcColorBy,
                          cols = colorRampPalette(brewer.pal(12, "Paired"))(length(unique(init_seurat_object@meta.data[,  input$qcColorBy])))) +
               theme_bw() +
-              #geom_hline(yintercept=c(as.numeric(input$minUniqueGenes), as.numeric(input$maxUniqueGenes)), linetype="dashed", color = "red", size=1) + #再描画に時間がかｋる
+              #geom_hline(yintercept=c(as.numeric(input$minUniqueGenes), as.numeric(input$maxUniqueGenes)), linetype="dashed", color = "red", size=1) + # Redrawing takes time
               theme(
                 plot.title = element_blank(),
                 axis.title.x = element_blank(),
@@ -11620,7 +11611,7 @@ print(input$QCCluster)
 if (input$nopt) { pt.size = 0} else { pt.size=0.05}
 
 #      seurat_object <<- subset(seurat_object, subset = (nFeature_RNA <= as.numeric(qc_minFeatures) ) | ( nFeature_RNA >= as.numeric(qc_maxFeatures) ) | (percent.mt >= as.double(qc_maxMtPercent)) & input$qcColorBy == input$QCCluster, invert=TRUE ) #filter object
-#subsetでは orig.ident == "0" といった表記が変数でうまく表現できない。as.name(input$qcColorBy)もうまく行かないので、cell nameを決める
+# In subset, expressions like orig.ident == "0" cannot be properly expressed with variables. as.name(input$qcColorBy) does not work well, so we determine cell names
 
 keep_cells <- row.names(seurat_object@meta.data)[!(((seurat_object[[paste0('nFeature_', DefaultAssay(init_seurat_object))]] <= as.numeric(qc_minFeatures) ) | (seurat_object[[paste0('nFeature_', DefaultAssay(init_seurat_object))]]  >= as.numeric(qc_maxFeatures) ) |
 (seurat_object@meta.data['percent.mt'] >= as.numeric(qc_maxMtPercent) ) ) & (seurat_object@meta.data[input$qcColorBy] == input$QCCluster ) )]
@@ -11821,7 +11812,7 @@ if (input$ScaleIndividual & (length(levels(as.factor(seurat_object[[]][[input$Ba
 }
 
 if (DefaultAssay(seurat_object) == "SCENIC"){
-  showNotification("SCENICのcounts/dataはある程度正規化されています。SCENICが終了した段階では、counts/dataともにSCENICの同じデータが入っています。", duration =120)
+  showNotification("SCENIC counts/data are somewhat normalized. At the end of SCENIC, both counts and data contain the same SCENIC data.", duration =120)
 }
 
  withProgress(message = 'Normalizing...', value = 0, {
@@ -11872,7 +11863,7 @@ print("normalization 1")
             }
           }
 
-          # Remove old variance columns from meta.features (Assay5対応)
+          # Remove old variance columns from meta.features (Assay5 support)
           meta_features <- get_meta_features(seurat_object, assay_name)
           variance_cols <- c("vst.mean", "vst.variance", "vst.variance.expected",
                             "vst.variance.standardized", "vst.variable",
@@ -11918,7 +11909,7 @@ print("normalization 1")
         }
 
 print("normalization 2")
-        # cell cycle を regress outするとき
+        # When regressing out cell cycle
         print(input$cellcycleregress)
         if (input$cellcycleregress != 'none') {
           print("regress out cell cycle score")
@@ -11960,7 +11951,7 @@ print("normalization 3")
         library(sctransform)
         print("SCT calc")
 
-        # cell cycle を regress outするとき
+        # When regressing out cell cycle
         print(input$cellcycleregress)
         if (input$cellcycleregress != 'none') {
           print("regress out cell cycle score")
@@ -12009,7 +12000,7 @@ object.list <- SplitObject(seurat_object, split.by = input$BatchIdent2)
 
 seurat_object <<- merge(object.list[[1]], y = object.list[][2:length(object.list)], merge.data = TRUE)
 
-# v5ではlayerをjointする
+# For v5, join the layers
 if (is_assay5(seurat_object)){
 tryCatch({
           seurat_object <<- JoinLayers(seurat_object)
@@ -12045,7 +12036,7 @@ tryCatch({
 incProgress(0.2)
 print("normalization 5")
         # Rendering
-        # SCTのときはエラーとなるため、グラフは描かない
+        # With SCT, errors occur, so do not draw the graph
   if (input$logSCT != 'SCT'){
         output$hvgScatter <- renderPlotly({ # tooltip
           if(length(VariableFeatures(seurat_object)) != 0){
@@ -12115,9 +12106,9 @@ print("3----")
 
         showNotification("Done normalization.")
 
-    }) # with progressの終わり
+    }) # End of with progress
 }
-    }, error = function(e) { # try catchの終わり
+    }, error = function(e) { # End of try-catch
       print(paste("Error :  ", e))
       showNotification(paste("Error :  ", e), type = 'error', duration=200)
       showNotification("Perhaps no data in 'counts' slot? If so, 'Run scaling only'", type = 'error', duration=200)
@@ -12188,7 +12179,7 @@ tryCatch({
             }
           }
 
-          # Remove old variance columns from meta.features (Assay5対応)
+          # Remove old variance columns from meta.features (Assay5 support)
           meta_features <- get_meta_features(seurat_object, assay_name)
           variance_cols <- c("vst.mean", "vst.variance", "vst.variance.expected",
                             "vst.variance.standardized", "vst.variable",
@@ -12207,7 +12198,7 @@ tryCatch({
 
         seurat_object <<- FindVariableFeatures(seurat_object, nfeatures = as.numeric(normalize_hvgNGenes), selection.method = selection_method)
 
-}, error = function(e) { # try catchの終わり
+}, error = function(e) { # end of try catch
       print(paste("Error :  ", e))
       showNotification(paste("Error :  ", e), type = 'error', duration=120)
       if (!has_counts) {
@@ -12244,7 +12235,7 @@ tryCatch({
           all.genes <- var_features
         }
 
-        # cell cycle を regress outするとき
+        # When regressing out cell cycle
         print(input$cellcycleregress)
         if (input$cellcycleregress != 'none') {
           print("regress out cell cycle score")
@@ -12283,7 +12274,7 @@ tryCatch({
         showNotification("Done scaling")
         session$sendCustomMessage("handler_enableTabs", c("sidebarMenu", " PCA/LSI", " SEURAT OBJECT STRUCTURE"))
 
-    }, error = function(e) { # try catchの終わり
+    }, error = function(e) { # End of try-catch
       print(paste("Error :  ", e))
       showNotification(paste("Error :  ", e), type = 'error', duration=200)
     })
@@ -12303,11 +12294,11 @@ tryCatch({
         shinyjs::show("elbowPlotPCA_loader")
         shinyjs::show("PCAscatter_loader")
 
-        DefaultAssay(seurat_object) <<- input$utilitiesActiveAssay3 # assayを変更できるようにする
+        DefaultAssay(seurat_object) <<- input$utilitiesActiveAssay3 # Allow assay to be changed
         updateGeneSearchFP()
 
-        #細胞数・遺伝子数が少ない時への対応
-        # 細胞数 dim(seurat_object[[DefaultAssay(seurat_object)]]$counts)[2]
+        # Handle cases when cell count and gene count are small
+        # Cell count dim(seurat_object[[DefaultAssay(seurat_object)]]$counts)[2]
         if (dim(seurat_object[[]])[1] < 101){
           npcs = dim(seurat_object[[]])[1] - 1
         } else {
@@ -12390,7 +12381,7 @@ tryCatch({
             reduc_data <- data.frame()
 
             #prepare colors
-            cols = colorRampPalette(brewer.pal(12, "Paired"))(1) #色が一色だとエラーが出る "#A6CEE3"
+            cols = colorRampPalette(brewer.pal(12, "Paired"))(1) # Error occurs if only one color "#A6CEE3"
             print('color palette')
             print(cols)
 
@@ -12401,12 +12392,12 @@ tryCatch({
             seurat_object_reduc$Cell_id <- rownames(seurat_object_reduc)
             reduc_data <- left_join(seurat_object_reduc, meta)
 
-                # ポイントの描画順序をランダムにする
+                # Randomize the drawing order of points
             reduc_data <- reduc_data[sample(nrow(reduc_data)), ]
 
             p <- ggplot(data=reduc_data, aes_string(x=colnames(reduc_data)[1], y=colnames(reduc_data)[2], fill="orig.ident")) +
               geom_point(size=2, shape=19, stroke=0)+
-             # scale_fill_manual(values = cols)+ #これでエラーが出る。
+             # scale_fill_manual(values = cols)+ # Error occurs with this.
               scale_size()+
               theme_bw() +
               theme(axis.text.x = element_text(face = "bold", color = "black", size = 12, angle = 0), #25
@@ -13112,225 +13103,225 @@ tryCatch({
 
       # Create Japanese README
       readme_ja_content <- paste0(
-        "PC共変量解析 結果\n",
+        "PC Covariate Analysis Results\n",
         "==================\n\n",
-        "解析日: ", Sys.Date(), "\n",
+        "Analysis date: ", Sys.Date(), "\n",
         "Reduction: ", pcCovResults$reduction_name, "\n",
-        "共変量: ", paste(pcCovResults$selected_covariates, collapse = ", "), "\n",
-        "PC数: ", nrow(pcCovResults$analysis_results$per_pc_stats), "\n\n",
-        "■ ファイルとディレクトリ:\n",
+        "Covariates: ", paste(pcCovResults$selected_covariates, collapse = ", "), "\n",
+        "Number of PCs: ", nrow(pcCovResults$analysis_results$per_pc_stats), "\n\n",
+        "■ Files and Directories:\n",
         "========================\n\n",
         "1. statistics_table.csv\n",
-        "   各PC×共変量の統計サマリー\n",
-        "   含まれる情報：回帰係数、p値、Partial R²、モデル全体のR²\n\n",
+        "   Statistical summary for each PC x covariate\n",
+        "   Contents: regression coefficients, p-values, Partial R², overall model R²\n\n",
         "2. model_comparison.csv\n",
-        "   線形モデルと混合効果モデルの統合比較テーブル\n",
-        "   各PCと項（主効果または交互作用）について：\n",
+        "   Integrated comparison table for linear and mixed-effects models\n",
+        "   For each PC and term (main effect or interaction):\n",
         "   \n",
-        "   線形モデルの列：\n",
-        "   - Full model R²、Adjusted R²、AIC\n",
-        "   - Reduced model R²、Adjusted R²、AIC（その項を除いた場合）\n",
-        "   - Partial R²（その項の寄与度）\n",
-        "   - Delta AIC（reduced - full；負の値 = 項がモデルを改善）\n",
-        "   - F統計量とp値（ANOVA F検定）\n",
+        "   Linear model columns:\n",
+        "   - Full model R², Adjusted R², AIC\n",
+        "   - Reduced model R², Adjusted R², AIC (when the term is excluded)\n",
+        "   - Partial R² (contribution of the term)\n",
+        "   - Delta AIC (reduced - full; negative value = term improves the model)\n",
+        "   - F-statistic and p-value (ANOVA F-test)\n",
         "   \n",
-        "   混合効果モデルの列（ランダム効果を指定した場合）：\n",
-        "   - mixed_r2m: 周辺R²（固定効果のみ）\n",
-        "   - mixed_r2c: 条件付きR²（固定効果+ランダム効果）\n",
-        "   - mixed_delta_aic: 混合効果モデルのΔAIC\n",
-        "   - chisq_statistic: χ²統計量（LRT）\n",
-        "   - lrt_pvalue: 尤度比検定のp値\n\n",
-        "3. mixed_model_comparison.csv（ランダム効果を指定した場合）\n",
-        "   混合効果モデルの詳細比較テーブル（別ファイル）\n",
-        "   （model_comparison.csvの混合効果モデル列と同じ情報）\n\n",
-        "4. model_details/[PC名]/\n",
-        "   各PCの詳細なモデルサマリー：\n",
-        "   - full_model_summary.txt: フルモデルの完全なサマリー\n",
-        "     （すべての共変量を含む、係数、R²、F統計量、ANOVAテーブル）\n",
-        "   - reduced_model_without_[共変量].txt: 縮小モデルのサマリー\n",
-        "     （特定の共変量を除いたモデル）\n",
-        "   - anova_ftest_[共変量].txt: ANOVA F検定（フルモデル vs 縮小モデル）\n",
-        "   - mixed_model_summary.txt: 混合効果モデル（ランダム効果を指定した場合）\n",
-        "   - reduced_mixed_model_without_[共変量].txt: 縮小混合効果モデル\n",
-        "   - lrt_test_[共変量].txt: 尤度比検定（混合効果モデル用）\n\n",
+        "   Mixed-effects model columns (when random effects are specified):\n",
+        "   - mixed_r2m: marginal R² (fixed effects only)\n",
+        "   - mixed_r2c: conditional R² (fixed + random effects)\n",
+        "   - mixed_delta_aic: delta AIC for mixed-effects model\n",
+        "   - chisq_statistic: chi-squared statistic (LRT)\n",
+        "   - lrt_pvalue: p-value from likelihood ratio test\n\n",
+        "3. mixed_model_comparison.csv (when random effects are specified)\n",
+        "   Detailed mixed-effects model comparison table (separate file)\n",
+        "   (same information as the mixed-effects model columns in model_comparison.csv)\n\n",
+        "4. model_details/[PC name]/\n",
+        "   Detailed model summaries for each PC:\n",
+        "   - full_model_summary.txt: complete summary of full model\n",
+        "     (all covariates included, coefficients, R², F-statistic, ANOVA table)\n",
+        "   - reduced_model_without_[covariate].txt: summary of reduced model\n",
+        "     (model with the specific covariate excluded)\n",
+        "   - anova_ftest_[covariate].txt: ANOVA F-test (full model vs. reduced model)\n",
+        "   - mixed_model_summary.txt: mixed-effects model (when random effects are specified)\n",
+        "   - reduced_mixed_model_without_[covariate].txt: reduced mixed-effects model\n",
+        "   - lrt_test_[covariate].txt: likelihood ratio test (for mixed-effects models)\n\n",
         "5. plot_data.csv\n",
-        "   プロット用データ（効果量、p値、Partial R²）\n\n",
+        "   Data for plotting (effect sizes, p-values, Partial R²)\n\n",
         "6. partial_r2_heatmap.pdf\n",
-        "   各PC×共変量のPartial R²を示すヒートマップ\n\n",
+        "   Heatmap showing Partial R² for each PC x covariate\n\n",
         "7. pvalue_heatmap.pdf\n",
-        "   統計的有意性を示す-log10(p値)のヒートマップ\n\n",
-        "8. plots_[共変量].pdf\n",
-        "   各共変量についてのPC別の散布図/箱ひげ図\n\n",
-        "■ 結果の解釈ガイド:\n",
+        "   Heatmap showing -log10(p-value) for statistical significance\n\n",
+        "8. plots_[covariate].pdf\n",
+        "   Scatter plots / box plots by PC for each covariate\n\n",
+        "■ Guide to interpreting results:\n",
         "====================\n\n",
-        "【Partial R²（部分決定係数）】\n",
-        "- PCの分散のうち、特定の共変量で説明される割合\n",
-        "- 範囲：0〜1（0% 〜 100%）\n",
-        "- 解釈の目安：\n",
-        "  * 0.01〜0.05: 小さい効果\n",
-        "  * 0.06〜0.13: 中程度の効果\n",
-        "  * 0.14以上: 大きい効果\n",
-        "- 例：PC_1のpartial_r2_cell_type = 0.35\n",
-        "  → PC1の分散の35%が細胞タイプで説明される（大きい効果）\n\n",
-        "【Delta AIC】\n",
-        "- 共変量を除いた場合のモデル適合度の変化\n",
-        "- 解釈：\n",
-        "  * 正で大きい（例：+150）→ 共変量を除くとモデルが悪化（重要な共変量）\n",
-        "  * 正で小さい（例：+10）→ わずかに悪化（やや重要）\n",
-        "  * 負（例：-5）→ 共変量を除いてもモデルが改善（不要な共変量）\n",
-        "- 一般的な基準：\n",
-        "  * |ΔAIC| < 2: ほとんど差がない\n",
-        "  * 2 < |ΔAIC| < 7: 適度な差\n",
-        "  * |ΔAIC| > 10: 大きな差\n\n",
-        "【P値】\n",
-        "- 統計的有意性の指標\n",
-        "- p < 0.05: 統計的に有意（*マーク）\n",
-        "- p < 0.01: 強い有意性\n",
-        "- p < 0.001: 非常に強い有意性\n",
-        "- 注意：サンプル数が多いと、小さい効果でも有意になる\n",
-        "  → 必ずPartial R²（効果量）も確認すること！\n\n",
-        "【F検定（ANOVA F-test）】\n",
-        "- 線形モデルにおいて、共変量を追加することでモデルが有意に改善するかを検定\n",
-        "- 帰無仮説：共変量を追加してもモデルの適合度は変わらない\n",
-        "- 解釈：\n",
-        "  * F統計量が大きい + p値が小さい（< 0.05）→ 共変量を追加するとモデルが有意に改善\n",
-        "  * p値が大きい（> 0.05）→ 共変量を追加してもモデルはほとんど改善しない\n",
-        "- 例：F = 125.3, p < 0.001 → その共変量は非常に重要（モデルに必須）\n\n",
-        "【尤度比検定（LRT: Likelihood Ratio Test）】\n",
-        "- 混合効果モデルにおいて、固定効果の共変量を追加することでモデルが改善するかを検定\n",
-        "- ランダム効果は固定したまま、固定効果ブロックの寄与を評価\n",
-        "- 帰無仮説：共変量を追加してもモデルの適合度は変わらない\n",
-        "- 解釈：\n",
-        "  * χ²統計量が大きい + p値が小さい（< 0.05）→ 共変量を追加するとモデルが有意に改善\n",
-        "  * p値が大きい（> 0.05）→ 共変量を追加してもモデルはほとんど改善しない\n",
-        "- 例：χ² = 87.5, p < 0.001 → その共変量は混合効果モデルに重要\n\n",
-        "【Marginal R²とConditional R²（混合効果モデル）】\n",
-        "- mixed_r2m（周辺R²）：固定効果のみで説明される分散\n",
-        "  * 共変量の純粋な効果を表す\n",
-        "- mixed_r2c（条件付きR²）：固定効果+ランダム効果で説明される分散\n",
-        "  * モデル全体の説明力\n",
-        "- mixed_r2c - mixed_r2m = ランダム効果の寄与度\n",
-        "  * 例：mixed_r2c = 0.45, mixed_r2m = 0.30 → ランダム効果（ドナー等）が15%寄与\n\n",
-        "【重要度の判断】\n",
-        "以下の組み合わせで判断：\n",
+        "[Partial R² (partial coefficient of determination)]\n",
+        "- Proportion of PC variance explained by a specific covariate\n",
+        "- Range: 0 to 1 (0% to 100%)\n",
+        "- Interpretation guidelines:\n",
+        "  * 0.01-0.05: small effect\n",
+        "  * 0.06-0.13: medium effect\n",
+        "  * 0.14 or higher: large effect\n",
+        "- Example: partial_r2_cell_type = 0.35 for PC_1\n",
+        "  -> 35% of PC1 variance is explained by cell type (large effect)\n\n",
+        "[Delta AIC]\n",
+        "- Change in model fit when the covariate is removed\n",
+        "- Interpretation:\n",
+        "  * Large positive (e.g., +150) -> removing covariate degrades the model (important covariate)\n",
+        "  * Small positive (e.g., +10) -> slight degradation (somewhat important)\n",
+        "  * Negative (e.g., -5) -> model improves when covariate is removed (unnecessary covariate)\n",
+        "- General thresholds:\n",
+        "  * |ΔAIC| < 2: almost no difference\n",
+        "  * 2 < |ΔAIC| < 7: moderate difference\n",
+        "  * |ΔAIC| > 10: large difference\n\n",
+        "[P-value]\n",
+        "- Indicator of statistical significance\n",
+        "- p < 0.05: statistically significant (* mark)\n",
+        "- p < 0.01: strong significance\n",
+        "- p < 0.001: very strong significance\n",
+        "- Note: with large sample sizes, even small effects can be significant\n",
+        "  -> Always check Partial R² (effect size) as well!\n\n",
+        "[F-test (ANOVA F-test)]\n",
+        "- Tests whether adding a covariate significantly improves the linear model\n",
+        "- Null hypothesis: adding the covariate does not change model fit\n",
+        "- Interpretation:\n",
+        "  * Large F-statistic + small p-value (< 0.05) -> adding covariate significantly improves the model\n",
+        "  * Large p-value (> 0.05) -> adding covariate barely improves the model\n",
+        "- Example: F = 125.3, p < 0.001 -> the covariate is very important (essential for the model)\n\n",
+        "[Likelihood Ratio Test (LRT)]\n",
+        "- Tests whether adding a fixed-effect covariate improves the mixed-effects model\n",
+        "- Random effects are held fixed; evaluates contribution of the fixed-effects block\n",
+        "- Null hypothesis: adding the covariate does not change model fit\n",
+        "- Interpretation:\n",
+        "  * Large chi-squared statistic + small p-value (< 0.05) -> adding covariate significantly improves the model\n",
+        "  * Large p-value (> 0.05) -> adding covariate barely improves the model\n",
+        "- Example: chi² = 87.5, p < 0.001 -> the covariate is important for the mixed-effects model\n\n",
+        "[Marginal R² and Conditional R² (mixed-effects model)]\n",
+        "- mixed_r2m (marginal R²): variance explained by fixed effects only\n",
+        "  * Represents the pure effect of covariates\n",
+        "- mixed_r2c (conditional R²): variance explained by fixed + random effects\n",
+        "  * Overall explanatory power of the model\n",
+        "- mixed_r2c - mixed_r2m = contribution of random effects\n",
+        "  * Example: mixed_r2c = 0.45, mixed_r2m = 0.30 -> random effects (donors, etc.) contribute 15%\n\n",
+        "[Assessing importance]\n",
+        "Evaluate using the following combinations:\n",
         "\n",
-        "線形モデルの場合：\n",
-        "1. Partial R²が高い（> 0.1）+ F検定p値が小さい（< 0.05）\n",
-        "   → 確実に重要な項\n",
-        "2. Delta AICが大きく正（> 50）+ F検定p値が小さい\n",
-        "   → モデルに必要な項\n",
-        "3. Partial R²は低いがF検定p値は有意\n",
-        "   → 統計的には有意だが効果は小さい（実質的な重要性は低い可能性）\n",
+        "For linear models:\n",
+        "1. High Partial R² (> 0.1) + small F-test p-value (< 0.05)\n",
+        "   -> Definitely an important term\n",
+        "2. Large positive Delta AIC (> 50) + small F-test p-value\n",
+        "   -> Term is needed in the model\n",
+        "3. Low Partial R² but significant F-test p-value\n",
+        "   -> Statistically significant but small effect (may have low practical importance)\n",
         "\n",
-        "混合効果モデルの場合（ランダム効果指定時）：\n",
-        "1. LRTのp値が小さい（< 0.05）\n",
-        "   → ランダム効果を考慮しても項が有意に寄与（真に重要）\n",
-        "2. F検定は有意だがLRTは非有意\n",
-        "   → グルーピング構造（ドナー等）を考慮すると有意でなくなる（疑似相関の可能性）\n",
-        "3. 両方とも有意（F検定 < 0.05, LRT < 0.05）\n",
-        "   → グルーピング構造に関係なく確実に重要な項\n\n",
-        "■ 具体的な使用例:\n",
+        "For mixed-effects models (when random effects are specified):\n",
+        "1. Small LRT p-value (< 0.05)\n",
+        "   -> Term contributes significantly even after accounting for random effects (truly important)\n",
+        "2. F-test significant but LRT not significant\n",
+        "   -> Significance disappears when grouping structure (donors, etc.) is considered (possible spurious correlation)\n",
+        "3. Both significant (F-test < 0.05, LRT < 0.05)\n",
+        "   -> Definitely an important term regardless of grouping structure\n\n",
+        "■ Specific usage examples:\n",
         "==================\n\n",
-        "【例1：バッチ効果の確認】\n",
-        "目的：どのPCがバッチで説明されるか確認\n",
-        "見方：\n",
-        "- partial_r2_heatmap.pdfでbatch列を確認\n",
-        "- Partial R²が高いPC（例：PC3で0.25）を発見\n",
-        "→ 結論：PC3はバッチ効果の影響を強く受けている\n",
-        "→ 対応：そのPCをクラスタリングから除外するか、バッチ補正を検討\n\n",
-        "【例2：生物学的要因の特定】\n",
-        "目的：どのPCが細胞タイプの違いを捉えているか\n",
-        "見方：\n",
-        "- partial_r2_heatmap.pdfでcell_type列を確認\n",
-        "- PC1とPC2でPartial R²が高い（0.35, 0.28）\n",
-        "→ 結論：PC1とPC2は細胞タイプの主要な違いを表現\n",
-        "→ 対応：これらのPCは重要なので、クラスタリングに含める\n\n",
-        "【例3：モデル比較による評価】\n",
-        "model_comparison.csvで各共変量の重要性を確認：\n",
+        "[Example 1: Checking for batch effects]\n",
+        "Goal: Check which PCs are explained by batch\n",
+        "How to read:\n",
+        "- Check the batch column in partial_r2_heatmap.pdf\n",
+        "- Find a PC with high Partial R² (e.g., 0.25 for PC3)\n",
+        "-> Conclusion: PC3 is strongly influenced by batch effects\n",
+        "-> Action: Consider excluding that PC from clustering or performing batch correction\n\n",
+        "[Example 2: Identifying biological factors]\n",
+        "Goal: Check which PCs capture differences in cell type\n",
+        "How to read:\n",
+        "- Check the cell_type column in partial_r2_heatmap.pdf\n",
+        "- PC1 and PC2 have high Partial R² (0.35, 0.28)\n",
+        "-> Conclusion: PC1 and PC2 represent the major differences in cell type\n",
+        "-> Action: These PCs are important, so include them in clustering\n\n",
+        "[Example 3: Evaluation by model comparison]\n",
+        "Check the importance of each covariate in model_comparison.csv:\n",
         "\n",
         "PC_1, cell_type:  partial_r2=0.35, delta_aic=150\n",
-        "  → 非常に重要（除くとモデルが大幅に悪化）\n",
+        "  -> Very important (removing it greatly degrades the model)\n",
         "\n",
         "PC_1, batch:      partial_r2=0.05, delta_aic=15\n",
-        "  → やや重要だが効果は小さい\n",
+        "  -> Somewhat important but small effect\n",
         "\n",
         "PC_1, age:        partial_r2=0.01, delta_aic=-2\n",
-        "  → ほぼ不要（除いてもモデルに影響なし）\n\n",
-        "【例4：クラスタリングへの応用】\n",
-        "1. バッチや技術的要因で説明されるPCを特定\n",
-        "2. それらのPCをクラスタリングから除外\n",
-        "3. 生物学的要因（細胞タイプ、疾患状態など）で説明されるPCのみを使用\n",
-        "→ より生物学的に意味のあるクラスタリング結果が得られる\n\n",
-        "【例5：混合効果モデルによる評価（ランダム効果：donor）】\n",
-        "目的：ドナー間変動を考慮した上で、細胞タイプの効果が真に重要かを判定\n",
-        "見方：\n",
-        "- model_comparison.csvでcell_typeの行を確認\n",
+        "  -> Nearly unnecessary (removing it has no impact on the model)\n\n",
+        "[Example 4: Application to clustering]\n",
+        "1. Identify PCs explained by batch or technical factors\n",
+        "2. Exclude those PCs from clustering\n",
+        "3. Use only PCs explained by biological factors (cell type, disease state, etc.)\n",
+        "-> Produces more biologically meaningful clustering results\n\n",
+        "[Example 5: Evaluation with mixed-effects model (random effect: donor)]\n",
+        "Goal: Determine whether the cell type effect is truly important after accounting for inter-donor variation\n",
+        "How to read:\n",
+        "- Check the cell_type row in model_comparison.csv\n",
         "\n",
-        "結果の例：\n",
+        "Example results:\n",
         "PC_1, cell_type:\n",
-        "  - partial_r2 = 0.30, f_test_pvalue < 0.001 (線形モデル)\n",
-        "  - lrt_pvalue < 0.001 (混合効果モデル)\n",
+        "  - partial_r2 = 0.30, f_test_pvalue < 0.001 (linear model)\n",
+        "  - lrt_pvalue < 0.001 (mixed-effects model)\n",
         "  - mixed_r2m = 0.35, mixed_r2c = 0.42\n",
         "\n",
-        "解釈：\n",
-        "- F検定もLRTも有意 → ドナー間変動を考慮しても細胞タイプは重要\n",
-        "- mixed_r2c - mixed_r2m = 0.07 → ドナー効果が7%寄与\n",
-        "→ 結論：PC1は主に細胞タイプの違いを捉えており、ドナー効果は小さい\n",
-        "→ 対応：このPCはクラスタリングに重要\n\n",
-        "【例6：疑似相関の検出（ランダム効果：batch）】\n",
-        "結果の例：\n",
+        "Interpretation:\n",
+        "- Both F-test and LRT are significant -> cell type is important even after accounting for inter-donor variation\n",
+        "- mixed_r2c - mixed_r2m = 0.07 -> donor effect contributes 7%\n",
+        "-> Conclusion: PC1 mainly captures differences in cell type, and donor effect is small\n",
+        "-> Action: This PC is important for clustering\n\n",
+        "[Example 6: Detection of spurious correlation (random effect: batch)]\n",
+        "Example results:\n",
         "PC_3, treatment:\n",
-        "  - partial_r2 = 0.18, f_test_pvalue = 0.001 (線形モデル)\n",
-        "  - lrt_pvalue = 0.12 (混合効果モデル、非有意)\n",
+        "  - partial_r2 = 0.18, f_test_pvalue = 0.001 (linear model)\n",
+        "  - lrt_pvalue = 0.12 (mixed-effects model, not significant)\n",
         "\n",
-        "解釈：\n",
-        "- F検定は有意だがLRTは非有意\n",
-        "→ バッチ構造を考慮すると処置効果は有意でなくなる\n",
-        "→ 処置とバッチが交絡している可能性（疑似相関）\n",
-        "→ 対応：バッチ補正を行うか、処置効果の解釈に注意が必要\n\n",
-        "■ よくある質問:\n",
+        "Interpretation:\n",
+        "- F-test is significant but LRT is not significant\n",
+        "-> Treatment effect is no longer significant when batch structure is considered\n",
+        "-> Possible confounding of treatment and batch (spurious correlation)\n",
+        "-> Action: Perform batch correction or interpret treatment effect with caution\n\n",
+        "■ Frequently asked questions:\n",
         "================\n\n",
-        "Q1: Partial R²とR²の違いは？\n",
+        "Q1: What is the difference between Partial R² and R²?\n",
         "A1: \n",
-        "- R²：モデル全体の説明力（すべての共変量の合計）\n",
-        "- Partial R²：特定の共変量だけの寄与度\n",
-        "- 全共変量のPartial R²の合計 ≠ R²（共変量間の相関があるため）\n\n",
-        "Q2: p値は有意だがPartial R²が小さい場合は？\n",
+        "- R²: overall explanatory power of the model (sum of all covariates)\n",
+        "- Partial R²: contribution of a specific covariate alone\n",
+        "- Sum of all covariates' Partial R² != R² (due to correlations between covariates)\n\n",
+        "Q2: What if the p-value is significant but Partial R² is small?\n",
         "A2: \n",
-        "- 統計的には有意だが、実質的な効果は小さい\n",
-        "- サンプル数が多い場合によく起こる\n",
-        "- Partial R²（効果量）を重視して判断すべき\n\n",
-        "Q3: Delta AICが負の共変量は完全に不要？\n",
+        "- Statistically significant but the practical effect is small\n",
+        "- This often occurs with large sample sizes\n",
+        "- Prioritize Partial R² (effect size) when making judgments\n\n",
+        "Q3: Is a covariate with negative Delta AIC completely unnecessary?\n",
         "A3: \n",
-        "- 必ずしもそうではない\n",
-        "- 他の共変量との相互作用がある可能性\n",
-        "- 生物学的に重要な場合は残すことを検討\n\n",
-        "Q4: どのPCをクラスタリングに使うべき？\n",
+        "- Not necessarily\n",
+        "- There may be interactions with other covariates\n",
+        "- Consider retaining it if it is biologically important\n\n",
+        "Q4: Which PCs should be used for clustering?\n",
         "A4: \n",
-        "1. 生物学的要因（細胞タイプなど）でPartial R²が高いPCを使用\n",
-        "2. バッチや技術的要因でPartial R²が高いPCは除外を検討\n",
-        "3. Elbow plotと合わせて総合的に判断\n\n",
-        "Q5: F検定は有意だがLRTは非有意の場合、どう解釈する？\n",
+        "1. Use PCs with high Partial R² for biological factors (such as cell type)\n",
+        "2. Consider excluding PCs with high Partial R² for batch or technical factors\n",
+        "3. Make a comprehensive judgment together with the elbow plot\n\n",
+        "Q5: How to interpret when F-test is significant but LRT is not?\n",
         "A5: \n",
-        "- グルーピング構造（ドナー、バッチ等）を考慮すると効果が消える\n",
-        "- 共変量とランダム効果が交絡している可能性（疑似相関）\n",
-        "- 真の効果ではない可能性が高いため、慎重に解釈すべき\n",
-        "- 対応：バッチ補正や層別解析を検討\n\n",
-        "Q6: mixed_r2m（周辺R²）とmixed_r2c（条件付きR²）の差が大きい場合は？\n",
+        "- The effect disappears when grouping structure (donors, batches, etc.) is considered\n",
+        "- Possible confounding between covariate and random effects (spurious correlation)\n",
+        "- Likely not a true effect, so interpret with caution\n",
+        "- Action: Consider batch correction or stratified analysis\n\n",
+        "Q6: What if the difference between mixed_r2m (marginal R²) and mixed_r2c (conditional R²) is large?\n",
         "A6: \n",
-        "- ランダム効果（ドナー、バッチ等）の寄与が大きい\n",
-        "- 個体間・バッチ間の変動が大きい\n",
-        "- 例：mixed_r2c = 0.50, mixed_r2m = 0.25 → ランダム効果が25%寄与\n",
-        "- 対応：ランダム効果を無視できないため、混合効果モデルの使用が適切\n\n",
-        "Q7: 交互作用項が有意な場合、主効果はどう解釈する？\n",
+        "- Random effects (donors, batches, etc.) contribute substantially\n",
+        "- Large variation between individuals or between batches\n",
+        "- Example: mixed_r2c = 0.50, mixed_r2m = 0.25 -> random effects contribute 25%\n",
+        "- Action: Random effects cannot be ignored, so using a mixed-effects model is appropriate\n\n",
+        "Q7: How to interpret main effects when an interaction term is significant?\n",
         "A7: \n",
-        "- 交互作用が有意な場合、主効果の解釈は注意が必要\n",
-        "- 主効果は「もう一方の共変量が基準レベルの時の効果」を表す\n",
-        "- 例：cell_type:treatmentが有意 → 処置効果が細胞タイプによって異なる\n",
-        "- 対応：層別解析や可視化で詳細を確認すべき\n\n",
+        "- When an interaction is significant, interpretation of main effects requires care\n",
+        "- Main effect represents the effect when the other covariate is at its reference level\n",
+        "- Example: cell_type:treatment is significant -> treatment effect differs by cell type\n",
+        "- Action: Confirm details with stratified analysis or visualization\n\n",
         "==================\n",
-        "作成日: ", Sys.Date(), "\n",
-        "解析ツール: SCALA PC Covariate Analysis\n"
+        "Date created: ", Sys.Date(), "\n",
+        "Analysis tool: SCALA PC Covariate Analysis\n"
       )
       writeLines(readme_ja_content, file.path(temp_dir, "README_ja.txt"))
 
@@ -13400,13 +13391,13 @@ tryCatch({
       if (identical(seurat_object, NULL)) session$sendCustomMessage("handler_alert", "Please, upload some data via the DATA INPUT tab first.")
   #    else if (! (ReductionUse %in% names(seurat_object)) ) session$sendCustomMessage("handler_alert", "Please, first execute PRINCIPAL COMPONENT ANALYSIS.")
       else {
-        # clustering開始前に元のactive assayを記録
+        # Record the active assay before starting clustering
         original_assay <- DefaultAssay(seurat_object)
 
         showModal(modalDialog(div('Analysis in Progress. This operation may take several minutes, please wait...', style='color:#ffffff; background-color:#222d32;'), footer = NULL, style = 'font-size:20px; text-align:center;position:absolute;')) #position:absolute;top:50%;left:50%
 
 
-        # active assay/reductionを変更する
+        # Change the active assay/reduction
     ReductionUse <<- input$utilitiesActiveReduction
 #    DefaultAssay(seurat_object) <<- input$utilitiesActiveAssay2
 
@@ -13425,26 +13416,26 @@ tryCatch({
 #        print(input$utilitiesActiveAssay2)
         print(input$utilitiesActiveReduction)
 
-# Reductionからassayを作る
+# Create assay from Reduction
 if (str_detect( input$utilitiesActiveReduction, 'Spatial') | str_detect( input$utilitiesActiveReduction, 'BANKSY'))
 {
-  # Spatialでは末尾のピリオドの位置を見つける
+  # Find the position of the trailing period for Spatial
   period_pos <- max(gregexpr("\\.", input$utilitiesActiveReduction)[[1]])
   } else {
-  # ピリオドの位置を見つける
+  # Find the position of the period
   period_pos <- regexpr("\\.", input$utilitiesActiveReduction)
   }
 
-  # ピリオドが見つかった場合
+  # If a period was found
   if (period_pos > 0) {
-    # ピリオドまでの部分文字列を返す
+    # Return the substring up to the period
     utilitiesActiveAssay2 <- substr(input$utilitiesActiveReduction, 1, period_pos - 1)
   } else {
     utilitiesActiveAssay2 <- DefaultAssay(seurat_object)
   }
 
 
-# scanoramaのとき scnrm
+# For scanorama: scnrm
 if (str_detect(input$utilitiesActiveReduction, "scnrm") ){
 
   utilitiesActiveAssay2 <- paste0(utilitiesActiveAssay2, '.scnrm')
@@ -13461,12 +13452,12 @@ DefaultAssay(seurat_object) <<- utilitiesActiveAssay2
     })
 
 
-# 実際に利用可能な次元数を取得
+# Get the actually available number of dimensions
 max_dims <- ncol(seurat_object@reductions[[input$utilitiesActiveReduction]]@cell.embeddings)
 
 if (as.numeric(snn_dims) > max_dims) {showNotification(paste0("The dimension set is larger than the existing dimensions. Dim for calc is set to ", max_dims), type="error") }
 
-# snn_dimsと実際の最大次元数の小さい方を使用
+# Use the smaller of snn_dims and the actual maximum number of dimensions
 actual_dims <- min(as.numeric(snn_dims), max_dims)
 
         # Seurat v5: Fix cell order in reductions to match main object
@@ -13525,8 +13516,8 @@ actual_dims <- min(as.numeric(snn_dims), max_dims)
               "4" = "Leiden"
             )
 
-      #   どのreductoinを使ったことが分かるようにする  RNA_snn_res.0.8の名前の修正
-        print("snn_res name 変更")
+      #   Make it clear which reduction was used: rename RNA_snn_res.0.8
+        print("snn_res name change")
           res.name = paste0(seurat_object@active.assay, '_snn_res.', as.character(cluster_res))
           if (snn_k == 20) {
               new.res.name = paste0(ReductionUse, '.', alg_str, '_res.', as.character(cluster_res))
@@ -13568,7 +13559,7 @@ actual_dims <- min(as.numeric(snn_dims), max_dims)
       showNotification(paste("Error :  ", e), type = 'error', duration=200)
       session$sendCustomMessage("handler_alert", "There was an error with the Clustering procedure. May be a wrong combinatino of assay and reduction?")
     }, finally = {
-      # clustering終了後、元のactive assayに戻す
+      # Restore the original active assay after clustering is complete
       if (exists("original_assay") && !is.null(original_assay)) {
         tryCatch({
           DefaultAssay(seurat_object) <<- original_assay
@@ -13607,7 +13598,7 @@ actual_dims <- min(as.numeric(snn_dims), max_dims)
         library(monocle3)
         cds <-as.cell_data_set(seurat_object)
         reduction <- toupper(input$mnclumapType)
-        #必要な情報をUMAPにコピーする
+        # Copy necessary information to UMAP
         print(str(cds@int_colData@listData$reducedDims@listData))
         print(reduction)
         cds@int_colData@listData$reducedDims@listData['UMAP'] <- cds@int_colData@listData$reducedDims@listData[reduction]
@@ -13733,16 +13724,16 @@ actual_dims <- min(as.numeric(snn_dims), max_dims)
         global_barplot <<- p
           session$sendCustomMessage("handler_startLoader", c("clust2_loader", 50))
 
-# UIコンテナを作成（名前を変更）
+# Create UI container (rename)
 output$clusterBarplotUI <- renderUI({
   plotOutput(outputId = "clusterBarplot", 
              height = input$barplotHeight,
              width = input$barplotWidth)
 })
 
-# 実際のプロットをレンダリング
+# Render the actual plot
 output$clusterBarplot <- renderPlot({
-  # ここにプロット作成コード（例：変数pを使用）
+  # Plot creation code here (example: using variable p)
   p
 }, height = function() input$barplotHeight, 
    width = function() input$barplotWidth)
@@ -13892,13 +13883,13 @@ gc(full = TRUE)
   })
 
 
-#-----------------------active reductionの変更
+#-----------------------Change active reduction
 #	observeEvent(input$changeReductionConfirm, {
 #		ReductionUse <<- input$utilitiesActiveReduction
 #    DefaultAssay(seurat_object) <<- input$utilitiesActiveAssay2
 #    updateGeneSearchFP()
 #    updateUtilitiesAssays()
-#		showNotification("reduction変更")
+#		showNotification("reduction changed")
 #		})
 
 
@@ -14114,10 +14105,10 @@ seurat_object[[input$AassayDelete]] <<- NULL
 
   #------------------Umap/tSNE/DFM tab---------------------------------------
 
-  # 新しいRUNボタンのobserveEvent
+  # observeEvent for the new RUN button
   observeEvent(input$runReduction, {
-    # 選択された手法に対応するボタンをクリック
-    # click関数には文字列を直接渡す
+    # Click the button corresponding to the selected method
+    # Pass a string directly to the click function
     if(input$reductionMethod == "umapRunUmap") {
       shinyjs::click("umapRunUmap")
     } else if(input$reductionMethod == "umapRunTsne") {
@@ -14283,6 +14274,210 @@ seurat_object[[input$AassayDelete]] <<- NULL
     updateReductionATAC()
   })
 
+  # ============================================================
+  # Cell Selection (Lasso) Tab
+  # ============================================================
+
+  # Reactive to store lasso plot data for cell ID matching
+  lassoPlotData <- reactiveVal(NULL)
+
+  observeEvent(input$lassoUpdatePlot, {
+    req(seurat_object, input$lassoReduction)
+
+    tryCatch({
+      reduc_name <- input$lassoReduction
+      req(reduc_name %in% names(seurat_object@reductions))
+
+      reduc <- seurat_object@reductions[[reduc_name]]@cell.embeddings
+      reduc.key <- seurat_object@reductions[[reduc_name]]@key
+
+      df <- data.frame(
+        x = reduc[, 1],
+        y = reduc[, 2],
+        Cell_id = rownames(reduc),
+        stringsAsFactors = FALSE
+      )
+
+      meta <- seurat_object@meta.data
+      meta$Cell_id <- rownames(meta)
+      df <- merge(df, meta, by = "Cell_id")
+
+      # Store for cell ID lookup
+      lassoPlotData(df)
+
+      # Color palette
+      color_col <- input$lassoColorBy
+      color_length <- length(unique(df[[color_col]]))
+
+      if (input$lassoColorPalette %in% c("Set1", "Set2", "Set3", "Paired", "Dark2", "Accent", "Spectral")) {
+        col_vector <- RColorBrewer::brewer.pal(min(color_length, RColorBrewer::brewer.pal.info[input$lassoColorPalette, "maxcolors"]), input$lassoColorPalette)
+      } else {
+        col_vector <- get(input$lassoColorPalette)
+      }
+
+      if (length(col_vector) < color_length) {
+        cols <- colorRampPalette(col_vector)(color_length)
+      } else {
+        cols <- col_vector[1:color_length]
+      }
+
+      # Assign colors to levels
+      identity_levels <- levels(factor(df[[color_col]]))
+      if (length(identity_levels) > 0) {
+        cols <- setNames(cols[1:length(identity_levels)], identity_levels)
+      }
+
+      # Build plotly
+      df[[color_col]] <- as.factor(df[[color_col]])
+
+      output$lassoPlot <- renderPlotly({
+        p <- plot_ly(
+          data = df,
+          x = ~x,
+          y = ~y,
+          color = ~get(color_col),
+          colors = cols,
+          text = ~Cell_id,
+          key = ~Cell_id,
+          type = "scattergl",
+          mode = "markers",
+          marker = list(size = input$lassoDotSize),
+          source = "lassoPlot"
+        ) %>%
+          layout(
+            dragmode = "lasso",
+            xaxis = list(title = paste0(reduc.key, "1")),
+            yaxis = list(title = paste0(reduc.key, "2")),
+            legend = list(title = list(text = color_col))
+          ) %>%
+          config(displaylogo = FALSE)
+        p
+      })
+
+    }, error = function(e) {
+      print(paste("Cell Selection Error: ", e))
+      showNotification(paste("Error: ", e), type = 'error', duration = 30)
+    })
+  })
+
+  # Lasso selection info
+  output$lassoSelectionInfo <- renderPrint({
+    sel <- event_data("plotly_selected", source = "lassoPlot")
+    if (is.null(sel) || nrow(sel) == 0) {
+      cat("Use the lasso tool on the plot to select cells.\nTip: Click the lasso icon in the plotly toolbar.")
+    } else {
+      cat(paste0("Selected: ", nrow(sel), " / ", ncol(seurat_object), " cells\n"))
+      cat(paste0("(", round(nrow(sel) / ncol(seurat_object) * 100, 1), "%)"))
+    }
+  })
+
+  # Assign ident to selected cells
+  observeEvent(input$lassoAssignIdent, {
+    req(seurat_object)
+    sel <- event_data("plotly_selected", source = "lassoPlot")
+    if (is.null(sel) || nrow(sel) == 0) {
+      showNotification("No cells selected. Use the lasso tool first.", type = "warning", duration = 10)
+      return()
+    }
+    new_ident <- trimws(input$lassoNewIdent)
+    if (nchar(new_ident) == 0) {
+      showNotification("Please enter a new ident name.", type = "warning", duration = 10)
+      return()
+    }
+
+    tryCatch({
+      selected_cells <- sel$key
+      if (is.null(selected_cells)) selected_cells <- sel$text
+      req(length(selected_cells) > 0)
+
+      # Create or update lasso_ident column
+      if (!"lasso_ident" %in% colnames(seurat_object@meta.data)) {
+        seurat_object@meta.data$lasso_ident <<- as.character(seurat_object@meta.data$seurat_clusters)
+      }
+      seurat_object@meta.data[selected_cells, "lasso_ident"] <<- new_ident
+      seurat_object@meta.data$lasso_ident <<- as.factor(seurat_object@meta.data$lasso_ident)
+
+      updateMetadata()
+      updateSelInpColor()
+
+      showNotification(
+        paste0("Assigned '", new_ident, "' to ", length(selected_cells), " cells in 'lasso_ident' column."),
+        type = "message", duration = 15
+      )
+    }, error = function(e) {
+      print(paste("Assign ident error: ", e))
+      showNotification(paste("Error: ", e), type = "error", duration = 30)
+    })
+  })
+
+  # Subset: keep selected cells only
+  observeEvent(input$lassoSubsetKeep, {
+    req(seurat_object)
+    sel <- event_data("plotly_selected", source = "lassoPlot")
+    if (is.null(sel) || nrow(sel) == 0) {
+      showNotification("No cells selected. Use the lasso tool first.", type = "warning", duration = 10)
+      return()
+    }
+
+    tryCatch({
+      selected_cells <- sel$key
+      if (is.null(selected_cells)) selected_cells <- sel$text
+      req(length(selected_cells) > 0)
+
+      prior_cells <- ncol(seurat_object)
+      seurat_object <<- subset(seurat_object, cells = selected_cells)
+
+      updateMetadata()
+      updateSelInpColor()
+      updateUmapTypeChoices()
+
+      showNotification(
+        paste0("Kept ", ncol(seurat_object), " cells (removed ", prior_cells - ncol(seurat_object), " cells)."),
+        type = "message", duration = 15
+      )
+    }, error = function(e) {
+      print(paste("Subset keep error: ", e))
+      showNotification(paste("Error: ", e), type = "error", duration = 30)
+    })
+  })
+
+  # Subset: remove selected cells
+  observeEvent(input$lassoSubsetRemove, {
+    req(seurat_object)
+    sel <- event_data("plotly_selected", source = "lassoPlot")
+    if (is.null(sel) || nrow(sel) == 0) {
+      showNotification("No cells selected. Use the lasso tool first.", type = "warning", duration = 10)
+      return()
+    }
+
+    tryCatch({
+      selected_cells <- sel$key
+      if (is.null(selected_cells)) selected_cells <- sel$text
+      req(length(selected_cells) > 0)
+
+      all_cells <- colnames(seurat_object)
+      keep_cells <- setdiff(all_cells, selected_cells)
+      prior_cells <- ncol(seurat_object)
+      seurat_object <<- subset(seurat_object, cells = keep_cells)
+
+      updateMetadata()
+      updateSelInpColor()
+      updateUmapTypeChoices()
+
+      showNotification(
+        paste0("Removed ", prior_cells - ncol(seurat_object), " cells. ", ncol(seurat_object), " cells remaining."),
+        type = "message", duration = 15
+      )
+    }, error = function(e) {
+      print(paste("Subset remove error: ", e))
+      showNotification(paste("Error: ", e), type = "error", duration = 30)
+    })
+  })
+
+  # ============================================================
+  # End of Cell Selection Tab
+  # ============================================================
+
   observeEvent(input$umapRunUmap, {
     session$sendCustomMessage("handler_startLoader", c("dim_red1_loader", 10))
     session$sendCustomMessage("handler_disableAllButtons", "umapRunUmap")
@@ -14317,7 +14512,7 @@ seurat_object[[input$AassayDelete]] <<- NULL
           umap.key <- 'UMAP'
         }
 
-        # reduction nameを決める
+        # Determine the reduction name
         if (ReductionUse == 'pca') {
           reduction.name <- umap.low.key
           reduction.key.name <- paste0(umap.key, '_')
@@ -14329,7 +14524,7 @@ seurat_object[[input$AassayDelete]] <<- NULL
           reduction.key.name <- paste0( ReductionUse,'.', umap.key, '_')
         }}
 
-        if (input$umap_n_neighbors != 30){ #n_neighborを調整したときは名前につける
+        if (input$umap_n_neighbors != 30){ #add to name when n_neighbor is adjusted
           reduction.name <- paste0( reduction.name, '.n_neighbor', as.character(input$umap_n_neighbors) )
 
         }
@@ -14354,7 +14549,7 @@ seurat_object[[input$AassayDelete]] <<- NULL
         updateUmapTypeChoices(reduction.name)
         updateReduction2(reduction.name, 2)
       #  updateUtilitiesReduction()
-        updatePCs_selection(as.numeric(input$umapPCs)) #numPCを合わせる
+        updatePCs_selection(as.numeric(input$umapPCs)) #sync numPC
       }
     }, error = function(e) {
       print(paste("Error :  ", e))
@@ -14394,7 +14589,7 @@ seurat_object[[input$AassayDelete]] <<- NULL
             dim_use <- as.numeric(input$umapPCs)
           }
 
-                # reduction nameを決める
+                # Determine the reduction name
         if (ReductionUse == 'pca') {
           reduction.name <- 'tsne'
           reduction.key.name <- 'TSNE_'
@@ -14417,7 +14612,7 @@ seurat_object[[input$AassayDelete]] <<- NULL
         session$sendCustomMessage("handler_enableTabs", c("sidebarMenu", " TRAJECTORY ANALYSIS"))
         updateUmapTypeChoices(reduction.name)
         updateReduction2(reduction.name, 2)
-        updatePCs_selection(as.numeric(input$umapPCs)) #numPCを合わせる
+        updatePCs_selection(as.numeric(input$umapPCs)) #sync numPC
       }
     }, error = function(e) {
       print(paste("Error :  ", e))
@@ -14462,7 +14657,7 @@ seurat_object[[input$AassayDelete]] <<- NULL
         dfm_in$Cell_id <- rownames(dfm_in)
    #     print(dim(dfm_in))
    #     print(length(dfm_in))
-        #指定したdimenstionが多いとき
+        #when specified dimension is too large
         dim_num <- length(dfm_in) - 1
         if (dim_use > dim_num) {
         	dim_use <- dim_num
@@ -14488,7 +14683,7 @@ seurat_object[[input$AassayDelete]] <<- NULL
         session$sendCustomMessage("handler_enableTabs", c("sidebarMenu", " TRAJECTORY ANALYSIS"))
         updateUmapTypeChoices(reduction.name)
         updateReduction2(reduction.name, 2)
-        updatePCs_selection(as.numeric(input$umapPCs)) #numPCを合わせる
+        updatePCs_selection(as.numeric(input$umapPCs)) #sync numPC
       }
     }, error = function(e) {
       print(paste("Error :  ", e))
@@ -14520,8 +14715,8 @@ seurat_object[[input$AassayDelete]] <<- NULL
         showModal(modalDialog(div('Analysis in Progress. This operation may take several minutes, please wait...', style='color:#ffffff; background-color:#222d32;'), footer = NULL, style = 'font-size:20px; text-align:center;position:absolute;')) #position:absolute;top:50%;left:50%
         session$sendCustomMessage("handler_startLoader", c("dim_red1_loader", 25))
 #        seurat_object <<- RunPHATE(seurat_object, dims = 1:as.numeric(input$umapPCs), n.components = as.numeric(input$umapOutComponents), reduction = "pca", seed.use = as.numeric(input$umapSeed))
-# RunPHATEが存在しないので、default parameterでphateを計算する
-# phateRはgithubのdevelopment versionが必要
+# RunPHATE does not exist, so calculate phate with default parameters
+# phateR requires the development version from github
 
       ReductionUse <<- input$utilitiesActiveReduction2
 		showNotification("This may take a several minutes.")
@@ -14537,7 +14732,7 @@ seurat_object[[input$AassayDelete]] <<- NULL
         print(head(phate_data_input))
       showNotification("100 PCAs are used for calculatoin as default setting.")
 			phate_output <- phate(phate_data_input, ndim=input$umapOutComponents, knn=input$phateknn, decay=input$phatedecay) # , npca = dim_use)
-      # npcaはdefaultにする
+      # Use default for npca
       # int, optional, default: 100 Number of principal components to use for calculating neighborhoods. For extremely large datasets, using n_pca < 20 allows neighborhoods to be calculated in log(n_samples) time.
 
 
@@ -14548,7 +14743,7 @@ seurat_object[[input$AassayDelete]] <<- NULL
         session$sendCustomMessage("handler_enableTabs", c("sidebarMenu", " TRAJECTORY ANALYSIS"))
         updateUmapTypeChoices(reduction.name)
         updateReduction2(reduction.name, 2)
-        updatePCs_selection(as.numeric(input$umapPCs)) #numPCを合わせる
+        updatePCs_selection(as.numeric(input$umapPCs)) #sync numPC
       }
     }, error = function(e) {
       print(paste("Error :  ", e))
@@ -14589,7 +14784,7 @@ seurat_object <<- densitypath_ee_matlab_exact(seurat_object, d = input$umapOutCo
         print(reduction.name)
         updateUmapTypeChoices(reduction.name)
         updateReduction2(reduction.name, 2)
-        updatePCs_selection(as.numeric(input$umapPCs)) #numPCを合わせる
+        updatePCs_selection(as.numeric(input$umapPCs)) #sync numPC
       }
     }, error = function(e) {
       print(paste("Error :  ", e))
@@ -14626,7 +14821,7 @@ seurat_object <<- densitypath_ee_matlab_exact(seurat_object, d = input$umapOutCo
           dim_use <- as.numeric(input$umapPCs)
         }
 
-        # reduction nameを決める
+        # Determine the reduction name
         if (ReductionUse == 'pca') {
           reduction.name <- 'pacmap'
           reduction.key.name <- 'PaCMAP_'
@@ -14696,7 +14891,7 @@ seurat_object <<- densitypath_ee_matlab_exact(seurat_object, d = input$umapOutCo
 
         ReductionUse <<- input$utilitiesActiveReduction2
 
-        # reduction nameを決める
+        # Determine the reduction name
         if (ReductionUse == 'pca') {
           reduction.name <- 'fa2'
           reduction.key.name <- 'FA2_'
@@ -14816,7 +15011,7 @@ seurat_object <<- densitypath_ee_matlab_exact(seurat_object, d = input$umapOutCo
           dim_use <- as.numeric(input$umapPCs)
         }
 
-        # reduction nameを決める
+        # Determine the reduction name
         if (ReductionUse == 'pca') {
           reduction.name <- 'trimap'
           reduction.key.name <- 'TriMap_'
@@ -15110,11 +15305,11 @@ print("Calculating heatmap")
 print("top genes")
 print(top10genes)
 
-# heatmapのサイズでrasterを使うかどうかを制御する
+# Control whether to use raster based on the heatmap size
   features_count <- length(top10genes)
   cells_count <- ncol(seurat_object)
   use_raster <- FALSE
-  if (features_count * cells_count > 100000) {  # この閾値は調整可能
+  if (features_count * cells_count > 100000) {  # this threshold can be adjusted
     use_raster <- TRUE
     showNotification("Since the image is too big, it is rasterized.")
   }
@@ -15127,7 +15322,7 @@ if (any(str_detect( c("pagoda2","VISION", "AUCell", "singscore", "ssgsea", "JASM
 
 
 
-#pagoda等のときはdata slot
+#data slot for pagoda etc.
 
 print('pagoda2')
 print(seurat_object@active.assay)
@@ -15153,7 +15348,7 @@ print(seurat_object@active.assay)
   print('non pagoda2')
   print(seurat_object@active.assay)
 
-  # v5対応: GetAssayDataを使用
+  # v5 support: Use GetAssayData
   scale_data <- tryCatch({
     Seurat::GetAssayData(seurat_object, assay = seurat_object@active.assay, layer = "scale.data")
   }, error = function(e) {
@@ -15167,7 +15362,7 @@ print(seurat_object@active.assay)
     seurat_object <<- ScaleData(
       seurat_object,
       features = missing_genes,
-      verbose  = FALSE      # 進捗を出さない
+      verbose  = FALSE      # do not show progress
     )
   }
 
@@ -15191,7 +15386,7 @@ print(seurat_object@active.assay)
   } else {
 
 if (any(str_detect( c("pagoda2","VISION", "AUCell", "singscore", "ssgsea", "JASMINE", "viper"),
-  pattern = str_remove(seurat_object@active.assay, '\\..+')))){#pagoda等のときはdata slot
+  pattern = str_remove(seurat_object@active.assay, '\\..+')))){#data slot for pagoda etc.
 print('pagoda2')
 print(seurat_object@active.assay)
   p <- DoHeatmap(
@@ -15365,12 +15560,12 @@ observeEvent(input$findMarkersFPConfirm, {
       {
 
         library(patchwork)
-        # gene, signature関係なく合わせる
+        # Unify regardless of gene or signature
         geneS <- ""
         if(input$findMarkersFeatureSignature == "signature")
         {
           gene_list <-input$findMarkersSignatureSelect
-          geneS <- input$findMarkersSignatureSelect[1] # geneSは1番目の要素とする
+          geneS <- input$findMarkersSignatureSelect[1] # geneS is the first element
         }
         else
         {
@@ -15378,9 +15573,9 @@ observeEvent(input$findMarkersFPConfirm, {
             geneS <- input$findMarkersGeneSelect[1]
         }
         print(gene_list)
-        gl_geneS <<- geneS # file名用
+        gl_geneS <<- geneS # for file name
 
-# gene が metadataにあるときにはrna_Ccr2等に変換する
+# When gene is in metadata, convert to rna_Ccr2 etc.
 gene_list_org <- gene_list
 if(input$findMarkersFeatureSignature != "signature")
 {
@@ -15439,25 +15634,25 @@ print(gene_list)
         session$sendCustomMessage("handler_startLoader", c("DEA4_loader", 50))
    #     plot_temp <- FeaturePlot(seurat_object, features = geneS, pt.size = 1.5, label = show_label, label.size = 5, cols = c("lightgrey", "red"), order = order_exp, reduction = input$findMarkersReductionType, max.cutoff = maxq, min.cutoff = minq)
 
-splitbyflag <- FALSE # splitするかどうか
+splitbyflag <- FALSE # flag for whether to split
 if (input$featureSplitByFlag){
 sub_num <- length(levels(seurat_object@meta.data[[input$featureSplitBy]]))
 if (sub_num > 20) { showNotification("Too many groups to split. Max:20.", type="error")}
 if (sub_num < 21) {splitbyflag <- TRUE}
 }
 
-    if (splitbyflag){#splitするとき
+    if (splitbyflag){# When splitting
 
 
 p_list <- list()
 
-        if (input$findMarkersFuncType == 'Nebulosa'){ #nebulosaのとき
+        if (input$findMarkersFuncType == 'Nebulosa'){ #when using Nebulosa
           library(Nebulosa)
 
 showNotification("Splitting may affect density calculation in nebulosa.")
 
 p_sub_neb <- list()
-active_ident <- Idents(seurat_object) #このときのactive identを保存
+active_ident <- Idents(seurat_object) #save the active ident at this point
 Idents(seurat_object) <<- seurat_object@meta.data[, input$featureSplitBy]
 y <- 1
 neb_max <- 0
@@ -15477,15 +15672,15 @@ seurat_object@meta.data$seurat_clusters <<- active_ident
 
 plot <- wrap_plots(p_sub_neb, axis_titles='collect')
 
-plot <- plot & scale_color_continuous(type = input$findMarkersColor,limits=c(neb_min, neb_max), direction = 1 ) #maxの値を共通にする
+plot <- plot & scale_color_continuous(type = input$findMarkersColor,limits=c(neb_min, neb_max), direction = 1 ) #unify the max value
 
 p_list[[1]] <- plot
 
 gp <- wrap_plots(p_list, axis_titles='collect')
 
-        } else { # nebulosaではないとき
+        } else { # when not using Nebulosa
 
-        # xlim ylimの計算をする（１より小さいときにu描けない)
+        # Calculate xlim ylim (cannot plot when less than 1)
         # https://github.com/satijalab/seurat/issues/6375
         dim1_max <- max(seurat_object@reductions[[input$findMarkersReductionType]]@cell.embeddings[,1])
         dim1_min <- min(seurat_object@reductions[[input$findMarkersReductionType]]@cell.embeddings[,1])
@@ -15518,11 +15713,11 @@ plot_rec <- plot_length/splitby_length
 
 p_list <- list()
 print("1-------------")
-# ここでgene_listにはrna_等がついている場合があるので、もとに戻す。
+# gene_list may contain rna_ etc. here, so revert to original.
 gene_list <- gene_list_org
 for (x in c(1:plot_rec)){
   print(x)
-        #colorを変更する
+        #change color
         if (input$findMarkersFeatureSignature == "signature"){
             minimal<- min(seurat_object@meta.data[[gene_list[x]]])
             maximal<- max(seurat_object@meta.data[[gene_list[x]]])
@@ -15533,7 +15728,7 @@ for (x in c(1:plot_rec)){
         }else{
                   minimal<- min(seurat_object[[seurat_object@active.assay]]$data[gene_list[x], ])
                   maximal<- max(seurat_object[[seurat_object@active.assay]]$data[gene_list[x], ])
-        } # color作成
+        } # color creation
 
 print("2-------------")
     for (y in c(1:splitby_length)){
@@ -15548,7 +15743,7 @@ print("2-------------")
       }  else if (input$featureColor != "default") {
       plot[[subplot_num]] <- plot[[subplot_num]] & scale_color_viridis_c(option = input$featureColor, limits=c(minimal, maximal), direction = 1)
       }
-        #最後のplotにはlegendをつける
+        # Add legend to final plot
         if ( y == splitby_length){
         plot[[subplot_num]] <- plot[[subplot_num]] + theme(legend.position = "right")
         }
@@ -15574,7 +15769,7 @@ gp <- ggarrange(
   legend = "right"
 )
 
-    } }  else { # splitしないとき
+    } }  else { # when not splitting
       print("non-splitting")
 
 
@@ -15594,7 +15789,7 @@ text_size = 8+4/((log2(gene_list_len )+1))
           }
 
         plot <- plot_density(seurat_object,features = gene_list[i], size = input$findMarkersDotSize, pal = input$findMarkersColor,
-          reduction = input$findMarkersReductionType, method = nebulosa_method,  adjust = 1.5,) # adjust 1.5としておく
+          reduction = input$findMarkersReductionType, method = nebulosa_method,  adjust = 1.5,) # adjust set to 1.5
 
             plot <- plot + theme_classic() +
           theme(axis.text.x = element_text(face = "bold", color = "black", size = text_size-1, angle = 0), # 25
@@ -15622,7 +15817,7 @@ text_size = 8+4/((log2(gene_list_len )+1))
                   minimal<- min(seurat_object[[seurat_object@active.assay]]$data[gene_list[i], ])
                   maximal<- max(seurat_object[[seurat_object@active.assay]]$data[gene_list[i], ])
 
-                } # color作成
+                } # color creation
 
         dim1_max <- max(seurat_object@reductions[[input$findMarkersReductionType]]@cell.embeddings[,1])
         dim1_min <- min(seurat_object@reductions[[input$findMarkersReductionType]]@cell.embeddings[,1])
@@ -15644,7 +15839,7 @@ text_size = 8+4/((log2(gene_list_len )+1))
             plot <- FeaturePlot(seurat_object, features = gene_list[i], pt.size = input$findMarkersDotSize,
                                 label = show_label, label.size = 5, order = order_exp, reduction = input$findMarkersReductionType,
                                 max.cutoff = maxq, min.cutoff = minq) + xlim(xlim) + ylim(ylim)
-        } #random終わり
+        } #end of random
                 plot <- plot + theme_classic() +
               theme(axis.text.x = element_text(face = "bold", color = "black", size = text_size-1, angle = 0),
                     axis.text.y = element_text(face = "bold", color = "black", size = text_size-1, angle = 0),
@@ -15657,7 +15852,7 @@ text_size = 8+4/((log2(gene_list_len )+1))
                     title = element_text(face = "bold.italic", color = "black", size = text_size+2, angle = 0)) +
               labs(x=label_x, y=label_y, title = gene_list[i], color="") +  theme(plot.title=element_text(hjust=0.5))
 
-    # colorの変更
+    # change color
      if (input$featureColor %in% c("Blues", "Reds", "Greens","YlOrRd", "YrOrBr","YlGnBu",'RdPu','PuRd')){
     plot <- plot & scale_color_distiller(palette = input$featureColor, limits=c(minimal, maximal), direction = 1)
       }  else if (input$featureColor  %in% c("Zissou1")) {
@@ -15670,7 +15865,7 @@ text_size = 8+4/((log2(gene_list_len )+1))
 
 
     p_list[[i]] <-  plot[[1]]
-    } #if nubulosaの終わり
+    } #end of if nebulosa
 
 if (input$findMarkersreverseX){
   p_list[[i]] <- p_list[[i]] & scale_x_reverse()
@@ -15680,7 +15875,7 @@ if (input$findMarkersreverseY){
 }
 
 
-} # for loopの終わり
+} # end of for loop
 
 if ((input$findMarkersFuncType == 'Nebulosa') & (seurat_object@active.assay != "RNA")) {
   if (nebulosa_method == 'ks'){
@@ -15690,14 +15885,14 @@ if ((input$findMarkersFuncType == 'Nebulosa') & (seurat_object@active.assay != "
 
       gp <- wrap_plots(p_list, axis_titles='collect')
 
-} # splitbyflag終わり
+} # end of splitbyflag
 
         session$sendCustomMessage("handler_startLoader", c("DEA4_loader", 90))
         output$findMarkersFeaturePlot <- renderPlot(
           gp, height=input$findMarkersHeight, width=input$findMarkersWidth
         )
 
-gl_feature <<- gp # globalへコピー
+gl_feature <<- gp # copy to global
 
       }
 
@@ -15726,7 +15921,7 @@ observeEvent(input$heatmapConfirm, {
 
       # Determine genes to plot
       if (input$heatmapGeneSource == "hvg") {
-        # Use top HVGs (Assay5対応)
+        # Use top HVGs (Assay5 compatible)
         hvg_info <- get_meta_features(seurat_object, seurat_object@active.assay)
         if ("vst.variance.standardized" %in% colnames(hvg_info)) {
           top_hvgs <- hvg_info %>%
@@ -15751,12 +15946,12 @@ observeEvent(input$heatmapConfirm, {
         # Assign the result to input_markers
         input_markers <- as.vector(split_values)
 
-        # インデックスを取得して元の表記を保持
+        # Get index to preserve original notation
         idx <- match(tolower(input_markers), tolower(rownames(seurat_object)))
-        # NAを除外して一意な遺伝子名を取得
+        # Get unique gene names excluding NA
         markers <- unique(rownames(seurat_object)[idx[!is.na(idx)]])
 
-        # もしテキストエリアに遺伝子がない場合はselectizeで選択されているものを使用
+        # If no genes are in the text area, use those selected in selectize
         if (length(markers) == 0) {
           if (!is.null(input$heatmapGeneSelect) && length(input$heatmapGeneSelect) > 0) {
             genes_to_plot <- input$heatmapGeneSelect
@@ -15833,7 +16028,7 @@ observeEvent(input$heatmapConfirm, {
         # Use pheatmap for clustering
         showNotification("Using pheatmap for clustering visualization")
 
-        # Extract expression data (v5対応: GetAssayDataを使用)
+        # Extract expression data (Assay5 compatible: use GetAssayData)
         if (input$heatmapSlot == "scale.data") {
           scale_data <- tryCatch({
             Seurat::GetAssayData(seurat_object, assay = seurat_object@active.assay, layer = "scale.data")
@@ -15859,7 +16054,7 @@ observeEvent(input$heatmapConfirm, {
           }
           expr_data <- as.matrix(scale_data[genes_to_plot, , drop = FALSE])
         } else {
-          # Use data slot (v5対応)
+          # Use data slot (Assay5 compatible)
           data_mat <- tryCatch({
             Seurat::GetAssayData(seurat_object, assay = seurat_object@active.assay, layer = "data")
           }, error = function(e) {
@@ -15926,7 +16121,7 @@ observeEvent(input$heatmapConfirm, {
           showNotification("Large heatmap detected, using rasterization.")
         }
 
-        # If using scale.data, ensure genes are scaled (v5対応)
+        # If using scale.data, ensure genes are scaled (Assay5 compatible)
         if (input$heatmapSlot == "scale.data") {
           scale_data <- tryCatch({
             Seurat::GetAssayData(seurat_object, assay = seurat_object@active.assay, layer = "scale.data")
@@ -16038,7 +16233,7 @@ observeEvent(input$findMarkersViolinConfirm, {
       showModal(modalDialog(div('Analysis in Progress. This operation may take several minutes, please wait...', style='color:#ffffff; background-color:#222d32;'), footer = NULL, style = 'font-size:20px; text-align:center;position:absolute;')) #position:absolute;top:50%;left:50%
       shinyjs::show("findMarkersViolinPlot_loader")
       if ( ((input$findMarkersViolinFeaturesSignature == "gene") & (!is.null(input$findMarkersGeneSelect2)))
-        | (!is.null(input$vlnStackedGenes)) # 何かが指定されているときはOK
+        | (!is.null(input$vlnStackedGenes)) # OK when something is specified
           | ((input$findMarkersViolinFeaturesSignature == "signature") & (!is.null(input$findMarkersViolinSignatureSelect))) ) {
 
 print("1=======")
@@ -16056,9 +16251,9 @@ input_markers <- as.vector(split_values)
 #markers <- unique(input_markers[tolower(input_markers) %in% tolower(rownames(seurat_object))])
   #      showNotification(paste0('Genes are: ', as.character(markers)), duration=60)
 
-# インデックスを取得して元の表記を保持
+# Get index to preserve original notation
 idx <- match(tolower(input_markers), tolower(rownames(seurat_object)))
-# NAを除外して一意な遺伝子名を取得
+# Get unique gene names excluding NA
 markers <- unique(rownames(seurat_object)[idx[!is.na(idx)]])
   print(markers)
 
@@ -16066,8 +16261,8 @@ markers <- unique(rownames(seurat_object)[idx[!is.na(idx)]])
   #                          group.by = input$vlnGroupBy, stack = T, flip = T)
 print("2=======")
 
-#もしbox内に遺伝子がない場合は上で入れているものを表示する
-#ベタが気に対応
+#if there are no genes in the box, show those entered above
+#compatibility workaround
 if (length(markers) == 0) {
 
             geneS <- c("")
@@ -16090,7 +16285,7 @@ print(geneS)
 gl_geneS <<- geneS[1]
 
 
-# 遺伝子名がcluster名に使われているときへの対応
+# Handling when gene name is used as cluster name
 if(input$findMarkersViolinFeaturesSignature == "gene") {
 metaname <- names(seurat_object[[]])
 print('metaname')
@@ -16142,7 +16337,7 @@ print(geneS)
 
 
 
-# geom_jitterでsize 0でもpointが見える 0のときはalphaを0にする
+# Even with size 0 in geom_jitter, points are visible; set alpha to 0 when size is 0
 # Force point size to 0 if show data point is unchecked
 effective_point_size <- if (input$vlnShowDataPoint) as.numeric(input$findMarkersViolinPtSize) else 0
 
@@ -16150,9 +16345,9 @@ if (effective_point_size == 0) { pointalpha = 0}
   else {pointalpha =as.numeric(input$vlnDotOpacity) }
 SplitBy  <- NULL
           if ( (input$vlnSplitByFlag ) && ( input$vlnGroupBy != input$vlnSplitBy ) ) {
-            SplitBy  <- input$vlnSplitBy  } # Boolは&&
+            SplitBy  <- input$vlnSplitBy  } # Bool uses &&
 
-            # split.by がある場合、cols は split レベル数に合わせる
+            # if split.by is specified, match cols to number of split levels
             if (!is.null(SplitBy)) {
               split_levels <- length(unique(meta[, SplitBy]))
               if (length(col_vector) < split_levels) {
@@ -16183,7 +16378,7 @@ if (input$vlnClean) {
 
 } else {
 
-if (!is.null(SplitBy)){ # jitterはsplitすると中央に表示されるため、splitの場合はSeuratを使う
+if (!is.null(SplitBy)){ # jitter is displayed in the center when split, so use Seurat when splitting
             plot <- VlnPlot(seurat_object, features = geneS, pt.size = effective_point_size,slot=input$vlnSlot,
                             cols = cols, group.by = input$vlnGroupBy, split.by=SplitBy,  add.noise = input$addnoise) &
               theme_classic() &
@@ -16747,7 +16942,7 @@ if (!is.null(SplitBy)){ # jitterはsplitすると中央に表示されるため�
 
                   output$findMarkersViolinPlot <- renderPlot(plot, height=as.numeric(input$vlnHeight), width=as.numeric(input$vlnWidth))
 
-                  global_vln <<- plot # global plotへコピー
+                  global_vln <<- plot # copy to global plot
 
                   # Compute and store summary statistics for the table
                   if (input$vlnAddStatTest) {
@@ -16840,7 +17035,7 @@ observeEvent(input$vlnStackedConfirm, {
             ftsize2 <- 8 * as.numeric(input$vlnFontScale)
 SplitBy  <- NULL
           if ( (input$vlnSplitByFlag ) && ( input$vlnGroupBy != input$vlnSplitBy ) ) {
-            SplitBy  <- input$vlnSplitBy  } # Boolは&&
+            SplitBy  <- input$vlnSplitBy  } # Bool uses &&
 
             print('split.by')
             print(SplitBy)
@@ -16874,7 +17069,7 @@ SplitBy  <- NULL
       col_vector <- get(input$vlnColorPalette)
       }
 
-      # split.by がある場合、cols は split レベル数に合わせる
+      # if split.by is specified, match cols to number of split levels
       if (!is.null(SplitBy)) {
         split_levels <- length(unique(meta[, SplitBy]))
         if (length(col_vector) < split_levels) {
@@ -16905,9 +17100,9 @@ input_markers <- as.vector(split_values)
   #      markers <- rownames(seurat_object)[tolower(rownames(seurat_object)) %in% tolower(input_markers)]
   #      showNotification(paste0('Genes are: ', as.character(markers)), duration=60)
 
-  # インデックスを取得して元の表記を保持
+  # Get index to preserve original notation
 idx <- match(tolower(input_markers), tolower(rownames(seurat_object)))
-# NAを除外して一意な遺伝子名を取得
+# Get unique gene names excluding NA
 markers <- unique(rownames(seurat_object)[idx[!is.na(idx)]])
 
   print(markers)
@@ -16915,7 +17110,7 @@ markers <- unique(rownames(seurat_object)[idx[!is.na(idx)]])
   #          plot <- VlnPlot(seurat_object, features = markers,
   #                          group.by = input$vlnGroupBy, stack = T, flip = T)
 
-#もしbox内に遺伝子がない場合は上で入れているものを表示する
+#if there are no genes in the box, show those entered above
 if (length(markers) == 0) {
 
             geneS <- ""
@@ -16934,7 +17129,7 @@ if (length(markers) == 0) {
 
 gl_geneS <<- markers[1]
 
-# 遺伝子名がcluster名に使われているときのためのwarning
+# warning for when gene name is used as cluster name
 if(input$findMarkersViolinFeaturesSignature == "gene") {
 metaname <- names(seurat_object[[]])
 
@@ -16969,7 +17164,7 @@ if (effective_point_size_stacked > 0) {
     slot = input$vlnSlot,
     split.by = SplitBy, 
     pt.size = 0, 
-    raster = FALSE, #TRUEだとpointが表示されない
+    raster = FALSE, #TRUE would hide points
     add.noise = FALSE
   ) &
     theme(
@@ -16981,7 +17176,7 @@ if (effective_point_size_stacked > 0) {
     geom_jitter(
       size = effective_point_size_stacked, 
       alpha = pointalpha,  
-      width = as.numeric(input$vlnJitterWidth),  # ノイズの有無をここで制御
+      width = as.numeric(input$vlnJitterWidth),  # controls presence/absence of noise
       height = 0
     )
   
@@ -17032,13 +17227,13 @@ if (effective_point_size_stacked > 0) {
 }
 
 
-library(patchwork) #Xラベルのサイズを変更するために、一番下のplottだけに処理
+library(patchwork) #to change X-label size, process only the bottom plot
 plot_list <- original_plot$patches$plots
 
-# 最後のプロット（一番下のプロット）のインデックスを取得
+# Get the index of the last plot (bottom plot)
 last_plot_index <- length(plot_list)
 
-# 最後のプロットのx軸テキストを修正（legendは残す）
+# Fix x-axis text of the last plot (keep legend)
 plot_list[[last_plot_index]] <- plot_list[[last_plot_index]] +
   theme(
     axis.text.x = element_text(size = ftsize1, angle = 45, hjust = 1, vjust = 1),
@@ -17048,23 +17243,23 @@ plot_list[[last_plot_index]] <- plot_list[[last_plot_index]] +
     legend.key.size = unit(0.8, "cm")
   )
 
-# 最後のプロット以外のlegendを非表示にする
+# Hide legend for all plots except the last one
 if (length(plot_list) > 1) {
   for (i in 1:(last_plot_index - 1)) {
     plot_list[[i]] <- plot_list[[i]] + theme(legend.position = "none")
   }
 }
 
-# 修正したプロットリストで新しいpatchworkオブジェクトを作成
+# Create new patchwork object with the modified plot list
 plot <- wrap_plots(plot_list, ncol = 1)
 
-# 元のプロットのレイアウトを保持
+# Preserve the layout of the original plot
 plot$layout <- original_plot$layout
         plot <- plot & theme(axis.title.y = element_text(face = "bold.italic" , angle = 90))
 
           output$findMarkersViolinPlot <- renderPlot(plot, height=as.numeric(input$vlnHeight), width=as.numeric(input$vlnWidth))
 
-          global_vln <<- plot # global plotへコピー
+          global_vln <<- plot # copy to global plot
 
 #                      output$findMarkersViolinPlot <- renderPlot({    print(plot)},
 #        output$findMarkersViolinPlot <- renderPlotly(plotly::ggplotly(plot, tooltip = c("x", "y", geneS),
@@ -17429,11 +17624,11 @@ output$SpatialdownloaderPNG <- downloadHandler(
   },
   content = function(file) {
     ggsave(filename = "plot.png",
-           plot = gl_spatialFeature,        # 明示的にプロットを指定
+           plot = gl_spatialFeature,        # explicitly specify the plot
            dpi = 300,
            height = input$SpatialHeight / 72,
            width = input$SpatialWidth / 72,
-           bg = "white")                    # 必要なら背景色を白に
+           bg = "white")                    # set background color to white if needed
     file.copy("plot.png", file)
     file.remove("plot.png")
   }
@@ -17446,7 +17641,7 @@ output$SpatialdownloaderPDF <- downloadHandler(
   content = function(file) {
     ggsave(
       filename = "plot.pdf",
-      plot = gl_spatialFeature,  # ← ここが重要！
+      plot = gl_spatialFeature,  # <- this is important!
       height = input$SpatialHeight / 72,
       width = input$SpatialWidth / 72
     )
@@ -17460,8 +17655,8 @@ output$featuredownloader <- downloadHandler(
 filename = function(){
 paste0(gl_geneS, '.pdf')
 },
-#functionにしないと毎回evaluateされない https://stackoverflow.com/questions/43096105/shiny-downloadhandler-doesnt-update-filename-using-sys-time
-#Featureplotでglobal変数を作る
+#must be wrapped in a function or it will be evaluated every time https://stackoverflow.com/questions/43096105/shiny-downloadhandler-doesnt-update-filename-using-sys-time
+#create global variable in Featureplot
   content =  function(file) {
     print(gl_feature)
     ggsave('plot.pdf', height=input$findMarkersHeight/72, width=input$findMarkersWidth/72, device = cairo_pdf)
@@ -17474,8 +17669,8 @@ output$featuredownloaderPNG <- downloadHandler(
 filename = function(){
 paste0(gl_geneS, '.png')
 },
-#functionにしないと毎回evaluateされない https://stackoverflow.com/questions/43096105/shiny-downloadhandler-doesnt-update-filename-using-sys-time
-#Featureplotでglobal変数を作る
+#must be wrapped in a function or it will be evaluated every time https://stackoverflow.com/questions/43096105/shiny-downloadhandler-doesnt-update-filename-using-sys-time
+#create global variable in Featureplot
   content =  function(file) {
     print(gl_feature)
     ggsave('plot.png', dpi=300, height=input$findMarkersHeight/72, width=input$findMarkersWidth/72)
@@ -17660,7 +17855,7 @@ output$heatmapdownloaderPNG <- downloadHandler(
   content =  function(file) {
    # png(file, height=input$hmHeight/72, width=input$hmWidth/72, res = 300)
    # print(global_heatmap)
-   # dev.off() 動かない
+   # dev.off() does not work
       withProgress(message = 'Preparing download...', value = 0, { 
             incProgress(0.2, detail = "Generating heatmap output...")
             library(Cairo)
@@ -17743,7 +17938,7 @@ output$featureHeatmapDownloadPDF <- downloadHandler(
   }
 )
 
-# 通常直前に描画されたものが保存されるが、nichenetでは順番通りではない
+# Normally what was just drawn is saved, but with nichenet the order is not guaranteed
 output$bestliganddownloaderPDF <- downloadHandler(
   filename = "BestLigand.pdf",
   content =  function(file) {
@@ -17848,10 +18043,10 @@ output$priorliganddownloaderPDF <- downloadHandler(
    )
 
 
-#output$heatmapdownloader <- downloadHandler(   heatmaplyには使えない
+#output$heatmapdownloader <- downloadHandler(   cannot be used with heatmaply
 #  filename = "FeaturePlot.pdf",
 #  content =  function(file) {
- #   save_image(ggplotly(global_plot),'plot.pdf') #plotly imageのとき。
+ #   save_image(ggplotly(global_plot),'plot.pdf') #for plotly image.
  #   file.copy("plot.pdf", file)
  #   file.remove("plot.pdf")
  #       }
@@ -17895,9 +18090,9 @@ output$priorliganddownloaderPDF <- downloadHandler(
       else {
         showModal(modalDialog(div('Analysis in Progress. This operation may take several minutes, please wait...', style='color:#ffffff; background-color:#222d32;'), footer = NULL, style = 'font-size:20px; text-align:center;position:absolute;')) #position:absolute;top:50%;left:50%
         markers_logFCBaseDEG <<- input$findMarkersLogBaseDEG
-        ## !!!! return.threshはfindMarkersのオプションにはない
+        ## !!!! return.thresh is not an option for findMarkers
 
-# DEGに何を使ったかのglobal変数
+# global variable for which method was used for DEG
 DEGmethod <<- input$findMarkersTestDEG
 
 print(input$findMarkersTestDEG)
@@ -17907,7 +18102,7 @@ print('pseudoreplicates')
 
 library(DElegate)
 
-if (length(input$DEGSecondCluster) > 0){ # 2ndがないとき
+if (length(input$DEGSecondCluster) > 0){ # when there is no 2nd
 
 print('no 2nd')
 DEG_data <<-  findDE(object = seurat_object, compare = list(input$DEGFirstCluster,input$DEGSecondCluster),
@@ -17983,9 +18178,9 @@ DEG_data <<- DEG_data[(DEG_data['ave_expr']>0),]
       else {
         showModal(modalDialog(div('Analysis in Progress. This operation may take a long time, please wait...', style='color:#ffffff; background-color:#222d32;'), footer = NULL, style = 'font-size:20px; text-align:center;position:absolute;')) #position:absolute;top:50%;left:50%
         markers_logFCBaseDEG <<- input$findMarkersLogBaseDEG
-        ## !!!! return.threshはfindMarkersのオプションにはない
+        ## !!!! return.thresh is not an option for findMarkers
 
-# DEGに何を使ったかのglobal変数
+# global variable for which method was used for DEG
 DEGmethod <<- "MAST_Random"
 
 
@@ -18047,52 +18242,52 @@ observeEvent(input$findNEBULADEG, {
 
 DEGmethod <<- input$DEMethod
 
-# NEBULA分析実行関数の修正版
+# Modified version of NEBULA analysis execution function
 run_NEBULA <- function(seurat_object, ident.1, ident.2, subject.var, latent.vars = NULL, 
                       method = "HL", model = "NBGMM", reml = 0, 
                       logfc.threshold = 0.25, n_cores = 1) {
   require(nebula)
   require(Matrix)
   
-  # 現在のIdentsを保存
+  # Save current Idents
   current_idents <- Seurat::Idents(seurat_object)
   
-  # 解析対象の細胞をサブセット
+  # Subset cells to be analyzed
   cells.1 <- WhichCells(seurat_object, idents = ident.1)
   cells.2 <- WhichCells(seurat_object, idents = ident.2)
   cells_to_include <- c(cells.1, cells.2)
   
-  # サブセットが空でないか確認
+  # Check if subset is not empty
   if (length(cells_to_include) == 0) {
-    stop("指定されたidentではセルが見つかりません")
+    stop("No cells found for the specified identity")
   }
   
   seurat_subset <- subset(seurat_object, cells = cells_to_include)
   
-  # カウントマトリックスを取得
+  # Get count matrix
   counts <- GetAssayData(seurat_subset, layer = "counts")
   
 
-# 各遺伝子について、counts > 0 の割合を計算
+# Calculate the proportion of counts > 0 for each gene
 expr_frac <- rowMeans(counts > 0)  
 
-# 閾値以上の遺伝子だけをフィルタ
+# Filter to keep genes with expression fraction above threshold
 keep_genes <- expr_frac >= input$NEBULAMinPctDEG 
 
-# フィルタ後の counts 行列と遺伝子名
+# Filtered count matrix and gene names
 counts <- counts[keep_genes, , drop = FALSE]
 
-  # メタデータを取得
+  # Get metadata
   meta_data <- seurat_subset@meta.data
   
-  # 被験者IDの取得
+  # Get subject IDs
   subject_ids <- meta_data[[subject.var]]
   
-  # グループ情報作成（対照群vs処理群）
+  # Create group information (control group vs treatment group)
   meta_data$group <- ifelse(Idents(seurat_subset) %in% ident.1, "Group1", "Group2")
   meta_data$group <- as.factor(meta_data$group)
   
-  # デザインマトリックスの作成
+  # Create design matrix
   pred_vars <- c("group")
   if (!is.null(latent.vars) && length(latent.vars) > 0) {
     valid_vars <- latent.vars[latent.vars %in% colnames(meta_data)]
@@ -18104,15 +18299,15 @@ counts <- counts[keep_genes, , drop = FALSE]
   design_formula <- as.formula(paste("~", paste(pred_vars, collapse = " + ")))
   design_matrix <- model.matrix(design_formula, data = meta_data)
   
-  # ライブラリサイズの計算
+  # Calculate library size
   lib_size <- Matrix::colSums(counts)
   
-  # 細胞を被験者IDでグループ化
+  # Group cells by subject ID
   data_g <- group_cell(count = counts, id = subject_ids, pred = design_matrix, offset = lib_size)
   
-  # group_cell関数の結果を確認
+  # Check results of group_cell function
   if (is.null(data_g)) {
-    message("細胞は既に被験者IDでグループ化されています")
+    message("Cells are already grouped by subject ID")
     nebula_count <- counts
     nebula_id <- subject_ids
     nebula_pred <- design_matrix
@@ -18124,8 +18319,8 @@ counts <- counts[keep_genes, , drop = FALSE]
     nebula_offset <- data_g$offset
   }
   
-  # NEBULAモデルフィッティング - フィルタリングパラメータ追加
-  message(paste0("NEBULA-", method, "分析を実行しています..."))
+  # NEBULA model fitting - add filtering parameters
+  message(paste0("Running NEBULA-", method, " analysis..."))
   result <- nebula(
     nebula_count,
     nebula_id,
@@ -18134,57 +18329,57 @@ counts <- counts[keep_genes, , drop = FALSE]
     method = method,
     model = model,
     reml = reml,
-    cpc = 0.01,  # 発現の低い遺伝子をフィルタリング（必要に応じて調整）
+    cpc = 0.01,  # Filter low-expression genes (adjust as needed)
     ncore = n_cores
   )
   
-  # 結果の整形
+  # Format results
   summary_df <- as.data.frame(result$summary)
-  message("NEBULA分析完了。結果の列名:", paste(colnames(summary_df), collapse = ", "))
+  message("NEBULA analysis completed. Result column names:", paste(colnames(summary_df), collapse = ", "))
   
-  # 収束状態のチェック
+  # Check convergence status
   problem_genes <- sum(result$convergence <= -20)
   if (problem_genes > 0) {
-    message(paste0(problem_genes, "個の遺伝子で収束問題があります (code <= -20)"))
-    # 収束問題のある遺伝子の割合を表示
-    message(paste0("収束問題のある遺伝子の割合: ", 
+    message(paste0(problem_genes, " genes have convergence issues (code <= -20)"))
+    # Display proportion of genes with convergence issues
+    message(paste0("Proportion of genes with convergence issues: ",
                    round(problem_genes / length(result$convergence) * 100, 2), "%"))
   }
   
-  # グループ効果（Group2）の列を特定
+  # Identify Group2 effect column
   group_col <- grep("groupGroup2$", colnames(summary_df), value = TRUE)
   p_col <- grep("^p_groupGroup2$", colnames(summary_df), value = TRUE)
   
   if (length(group_col) > 0 && length(p_col) > 0) {
-    # p値の分布を確認
+    # Check p-value distribution
     p_vals <- summary_df[[p_col]]
-    message("p値の要約統計量:")
-    message(paste("最小値:", min(p_vals), "最大値:", max(p_vals)))
-    message(paste("中央値:", median(p_vals), "平均値:", mean(p_vals)))
-    message(paste("p < 0.05の遺伝子数:", sum(p_vals < 0.05)))
-    message(paste("p = 0の遺伝子数:", sum(p_vals == 0)))
+    message("Summary statistics for p-values:")
+    message(paste("Min:", min(p_vals), "Max:", max(p_vals)))
+    message(paste("Median:", median(p_vals), "Mean:", mean(p_vals)))
+    message(paste("Genes with p < 0.05:", sum(p_vals < 0.05)))
+    message(paste("Genes with p = 0:", sum(p_vals == 0)))
 
-    # 極めて小さいp値の処理（0を避けるため）
-    min_p_val <- 1e-300  # 非常に小さい値（非ゼロ）
+    # Handle extremely small p-values (avoid zeros)
+    min_p_val <- 1e-300  # very small value (non-zero)
     p_vals_adj <- ifelse(p_vals < min_p_val, min_p_val, p_vals)
-    
-    # 複数の調整方法でp値を調整
+
+    # Adjust p-values using multiple methods
     p_adj_BH <- p.adjust(p_vals_adj, method = "BH")
   #  p_adj_bonferroni <- p.adjust(p_vals_adj, method = "bonferroni")
-    
-    # 調整済みp値の分布も確認
-    message("BH法での調整済みp値の分布:")
-    message(paste("p_adj < 0.05の遺伝子数:", sum(p_adj_BH < 0.05)))
-    message(paste("p_adj = 0の遺伝子数:", sum(p_adj_BH == 0)))
-        showNotification(paste("p_adj < 0.05の遺伝子数:", sum(p_adj_BH < 0.05)), duration=60)
-    
-  #  message("Bonferroni法での調整済みp値の分布:")
-  #  message(paste("p_adj < 0.05の遺伝子数:", sum(p_adj_bonferroni < 0.05)))
-  #  message(paste("p_adj = 0の遺伝子数:", sum(p_adj_bonferroni == 0)))
+
+    # Check adjusted p-value distribution
+    message("Distribution of BH-adjusted p-values:")
+    message(paste("Genes with p_adj < 0.05:", sum(p_adj_BH < 0.05)))
+    message(paste("Genes with p_adj = 0:", sum(p_adj_BH == 0)))
+        showNotification(paste("Genes with p_adj < 0.05:", sum(p_adj_BH < 0.05)), duration=60)
+
+  #  message("Bonferroni-adjusted p-value distribution:")
+  #  message(paste("Genes with p_adj < 0.05:", sum(p_adj_bonferroni < 0.05)))
+  #  message(paste("Genes with p_adj = 0:", sum(p_adj_bonferroni == 0)))
  
 
  print("before de")   
-    # データフレームの作成
+    # Create data frame
 # Create data frame with minimal components
 str(summary_df$gene)
 print(group_col)
@@ -18192,8 +18387,8 @@ str(summary_df$p_groupGroup2 )
 str(summary_df$gene)
 de_result <- data.frame(
   gene = summary_df$gene,
-  avg_log2FC = summary_df$logFC_groupGroup2 / log(2),  # 直接列名を指定
-  p_val = summary_df$p_groupGroup2,                   # 直接列名を指定
+  avg_log2FC = summary_df$logFC_groupGroup2 / log(2),  # Specify column names directly
+  p_val = summary_df$p_groupGroup2,                   # Specify column names directly
   adj_P_BH = p_adj_BH
 )
 
@@ -18204,76 +18399,76 @@ str(p_vals)
 str(p_adj_BH)
   print("after de")   
  
-    # LFC閾値でフィルタリング
+    # Filter by LFC threshold
     if (logfc.threshold > 0) {
       de_result <- de_result[abs(de_result$avg_log2FC) >= logfc.threshold, ]
-      message(paste0("log2FC閾値 ", logfc.threshold, " 適用後の遺伝子数: ", nrow(de_result)))
+      message(paste0("Number of genes after log2FC threshold ", logfc.threshold, " applied: ", nrow(de_result)))
     }
     
   print("after LFC")   
-    # p値でソート（BH法を優先）
+    # Sort by p-value (prioritize BH method)
     de_result <- de_result[order(de_result$adj_P_BH), ]
     
 print("after sort")  
 
-    # 元のIdentsを復元
+    # Restore original Idents
     Seurat::Idents(seurat_object) <- current_idents
     
     return(de_result)
   } else {
-    stop(paste("グループ効果または p値 の列が見つかりません。利用可能な列:", 
+    stop(paste("Group effect or p-value column not found. Available columns:",
                paste(colnames(summary_df), collapse = ", ")))
   }
 }
 
-# glmmTMB解析（全遺伝子対象版・並列処理版）
+# glmmTMB analysis (all genes, parallel processing version)
 run_glmmTMB <- function(seurat_object, ident.1, ident.2, subject.var, latent.vars = NULL, 
                         logfc.threshold = 0.25, n_cores = 1, REML = FALSE) {
 
   Sys.setenv(OMP_NUM_THREADS = 16)
-  # 現在のIdentsを保存
+  # Save current Idents
   current_idents <- Seurat::Idents(seurat_object)
   
-  # 解析対象の細胞をサブセット
+  # Subset cells to be analyzed
   cells_to_include <- unlist(CellsByIdentities(seurat_object, c(ident.1, ident.2)))
   seurat_subset <- subset(seurat_object, cells = cells_to_include)
   
-  # 生データと細胞情報の取得
+  # Get raw data and cell information
   counts <- as.matrix(GetAssayData(seurat_subset, layer = "counts"))
   meta_data <- seurat_subset@meta.data
   
-  # 各遺伝子について、counts > 0 の割合を計算
+  # Calculate the proportion of counts > 0 for each gene
   expr_frac <- rowMeans(counts > 0)  
 
-  # 閾値以上の遺伝子だけをフィルタ
+  # Filter to keep genes with expression fraction above threshold
   keep_genes <- expr_frac >= input$NEBULAMinPctDEG 
 
-  # フィルタ後の counts 行列と遺伝子名
+  # Filtered count matrix and gene names
   counts <- counts[keep_genes, , drop = FALSE]
 
   message(sprintf("Kept %d / %d genes (%.1f%%) with detection rate ≥ %.1f%%",
                   sum(keep_genes), length(keep_genes),
                   mean(keep_genes) * 100, input$NEBULAMinPctDEG))
 
-  # グループ情報作成
+  # Create group information
   meta_data$group <- ifelse(Idents(seurat_subset) %in% ident.1, "Group1", "Group2")
   meta_data$group <- as.factor(meta_data$group)
   
-  # ライブラリサイズを計算して対数変換
+  # Calculate library size and log transform
   lib_size <- colSums(counts)
   meta_data$offset <- log(lib_size)
   
-  # 結果を格納するデータフレームを初期化
+  # Initialize data frame to store results
   gene_names <- rownames(counts)
   total_genes <- length(gene_names)
   message(paste("Testing all", total_genes, "genes with glmmTMB..."))
   
-  # モデルの準備
+  # Prepare the model
   require(glmmTMB)
   require(BiocParallel)
   require(parallel)
   
-  # ランダム効果部分を直接組み立て
+  # Construct random effects part directly
   re_part <- paste0("(1|", subject.var, ")")
   if (is.null(latent.vars)) {
     formula_str <- paste("count ~ group + offset(offset) +", re_part)
@@ -18289,19 +18484,19 @@ run_glmmTMB <- function(seurat_object, ident.1, ident.2, subject.var, latent.var
   message("Running glmmTMB analysis with formula: ", formula_str)
   formula_obj <- as.formula(formula_str)
   
-  # 並列処理のコア数を設定（最低1、最大システムの物理コア数-1）
+  # Set number of cores for parallel processing (minimum 1, maximum system physical cores - 1)
   n_cores <- max(1, min(n_cores, parallel::detectCores() - 1))
   message(paste("Using", n_cores, "cores for parallel processing"))
   
-  # 遺伝子のバッチを作成（大量の遺伝子を一括で処理するとメモリ不足になる可能性があるため）
-  batch_size <- ceiling(total_genes / n_cores)  # 各コアが処理する遺伝子数
+  # Create batches of genes (batch processing to avoid memory issues)
+  batch_size <- ceiling(total_genes / n_cores)  # Number of genes processed per core
   gene_batches <- split(gene_names, ceiling(seq_along(gene_names) / batch_size))
   
-  # 各バッチに対する処理関数
+  # Processing function for each batch
   process_batch <- function(genes_batch) {
-    library(glmmTMB)  # 各ワーカープロセスで必要なライブラリを読み込む
+    library(glmmTMB)  # Load required libraries in each worker process
     
-    # このバッチの結果を格納するデータフレーム
+    # Data frame to store results for this batch
     batch_results <- data.frame(
       gene = character(length(genes_batch)),
       avg_log2FC = numeric(length(genes_batch)),
@@ -18313,11 +18508,11 @@ run_glmmTMB <- function(seurat_object, ident.1, ident.2, subject.var, latent.var
       gene <- genes_batch[i]
       batch_results$gene[i] <- gene
       
-      # モデルデータを準備
+      # Prepare model data
       model_data <- meta_data
       model_data$count <- counts[gene, ]
       
-      # モデルをフィット
+      # Fit the model
       tryCatch({
         fit <- glmmTMB(formula_obj, 
                       data = model_data, 
@@ -18326,16 +18521,16 @@ run_glmmTMB <- function(seurat_object, ident.1, ident.2, subject.var, latent.var
                       control = glmmTMBControl(optimizer = optim, 
                                               optArgs = list(method = "BFGS")))
         
-        # 結果を取得
+        # Get results
         summary_fit <- summary(fit)
         coefs <- summary_fit$coefficients$cond
         
-        # グループ効果を取得
+        # Get group effect
         if ("groupGroup2" %in% rownames(coefs)) {
           group_effect <- coefs["groupGroup2", "Estimate"]
           group_pvalue <- coefs["groupGroup2", "Pr(>|z|)"]
         } else {
-          # 異なる参照レベルの場合のフォールバック
+          # Fallback for different reference levels
           group_cols <- grep("^group", rownames(coefs), value = TRUE)
           if (length(group_cols) > 0) {
             group_effect <- coefs[group_cols[1], "Estimate"]
@@ -18346,12 +18541,12 @@ run_glmmTMB <- function(seurat_object, ident.1, ident.2, subject.var, latent.var
           }
         }
         
-        # 結果を格納
+        # Store results
         batch_results$avg_log2FC[i] <- group_effect / log(2)
         batch_results$p_val[i] <- group_pvalue
         
       }, error = function(e) {
-        # エラー時には結果をNAに
+        # Set results to NA on error
         batch_results$avg_log2FC[i] <- NA
         batch_results$p_val[i] <- NA
       })
@@ -18360,51 +18555,51 @@ run_glmmTMB <- function(seurat_object, ident.1, ident.2, subject.var, latent.var
     return(batch_results)
   }
   
-  # 並列処理の実行
+  # Run parallel processing
   if (n_cores > 1) {
     cl <- makeCluster(n_cores)
-    # クラスターに必要な変数を転送
+    # Transfer required variables to cluster
     clusterExport(cl, c("counts", "meta_data", "formula_obj", "REML"), envir = environment())
-    # 各バッチの処理を実行
+    # Execute processing of each batch
     message("Starting parallel processing of ", length(gene_batches), " batches...")
     batch_results_list <- parLapply(cl, gene_batches, process_batch)
     stopCluster(cl)
   } else {
-    # シングルコアの場合
+    # Single-core case
     message("Running in single-core mode...")
     batch_results_list <- lapply(gene_batches, process_batch)
   }
   
-  # バッチ結果を結合
+  # Combine batch results
   all_results <- do.call(rbind, batch_results_list)
   rownames(all_results) <- all_results$gene
   all_results$gene <- NULL
   
-  # p値調整
+  # Adjust p-values
   message("Adjusting p-values...")
   all_results$p_val_adj <- p.adjust(all_results$p_val, method = "BH")
   
-  # NAを含む行を削除
+  # Remove rows containing NA
   valid_rows <- !is.na(all_results$p_val)
   all_results <- all_results[valid_rows, ]
   message(paste("Removed", sum(!valid_rows), "genes with NA p-values due to errors or convergence issues"))
   
-  # LFC閾値でフィルタリング
+  # Filter by LFC threshold
   if (logfc.threshold > 0) {
     filtered_rows <- abs(all_results$avg_log2FC) >= logfc.threshold
     all_results <- all_results[filtered_rows, ]
     message(paste("Filtered", sum(!filtered_rows), "genes with |log2FC| <", logfc.threshold))
   }
   
-  # 結果をp値でソート
+  # Sort results by p-value
   all_results <- all_results[order(all_results$p_val_adj), ]
   
-  # 元のIdentsを復元
+  # Restore original Idents
   Seurat::Idents(seurat_object) <- current_idents
   
   message("glmmTMB analysis completed")
 
-  # 行名をGene列として追加
+  # Add row names as Gene column
   result_df <- cbind(rownames(all_results), all_results)
   colnames(result_df)[1] <- 'Gene'
   print(head(result_df))
@@ -18413,15 +18608,15 @@ run_glmmTMB <- function(seurat_object, ident.1, ident.2, subject.var, latent.var
 }
 
 
-#関数終了
-# 選択されたDEメソッドに基づいて解析を実行
-# 選択されたDEメソッドに基づいて解析を実行
+# Function end
+# Execute analysis based on selected DE method
+# Execute analysis based on selected DE method
 if (input$DEMethod == "NEBULA-HL" || input$DEMethod == "NEBULA-LN") {
-  # モデルオプションの設定
+  # Set model options
   model_option <- ifelse(input$useREML, "NBLMM", "NBGMM")
   method_option <- ifelse(input$DEMethod == "NEBULA-HL", "HL", "LN")
   
-  # NEBULA実行
+  # Run NEBULA
   DEG_data <<- run_NEBULA(
     seurat_object = seurat_object,
     ident.1 = input$NEBULAFirstCluster,
@@ -18435,7 +18630,7 @@ if (input$DEMethod == "NEBULA-HL" || input$DEMethod == "NEBULA-LN") {
     n_cores = 8
   )
 } else if (input$DEMethod == "glmmTMB") {
-  # glmmTMB解析を実行
+  # Run glmmTMB analysis
   DEG_data <<- run_glmmTMB(
     seurat_object = seurat_object,
     ident.1 = input$NEBULAFirstCluster,
@@ -18495,14 +18690,14 @@ if (input$DEMethod == "NEBULA-HL" || input$DEMethod == "NEBULA-LN") {
     content = function(file) {
 
     if (input$findMarkersTestDEG == 'deseq') {
-    	showNotification("Please make rank file on METIS, because very small numbers becom NA by DESeq2. This script does should not be used for this case. Pseudoreplicate-DESeq2の結果はデータファイルをダウンロードして、METISでrank fileを作ってください。", duration=120, type = 'error',)
+    	showNotification("Please make rank file on METIS, because very small numbers become NA by DESeq2. This script should not be used for this case. Please download the Pseudoreplicate-DESeq2 results data file and create the rank file on METIS.", duration=120, type = 'error',)
     }
     withProgress(message = 'Calculating ranking metrics...', value = 0.1, {
     print('rank file download')
     DEG_d <- DEG_data
     print(head(DEG_d))
     print(dim(DEG_d))
-    DEG_d <- subset(DEG_d, !(is.na(DEG_d$p_val))) # p-valがNAを除く
+    DEG_d <- subset(DEG_d, !(is.na(DEG_d$p_val))) # Exclude NA p-values
     print("After removing NA")
     print(dim(DEG_d))
     p_0 <- (DEG_d[,'p_val'] == 0)
@@ -18511,9 +18706,9 @@ if (input$DEMethod == "NEBULA-HL" || input$DEMethod == "NEBULA-LN") {
     print(head(p_0))
     max_score = log10(2.2e-308)
     if (input$Rnkmetric == "Default"){
-      DEG_d['log10Score'] <- log10(DEG_d['p_val']) * -sign(DEG_d[input$findMarkersLogBaseDEG]) #log10Pが負なのでここは符号を逆転
+      DEG_d['log10Score'] <- log10(DEG_d['p_val']) * -sign(DEG_d[input$findMarkersLogBaseDEG]) # Log10P is negative so sign is reversed here
       }else{
-      DEG_d['log10Score'] <- log10(DEG_d['p_val']) * -1 * DEG_d[input$findMarkersLogBaseDEG] #log10Pが負なのでここは符号を逆転
+      DEG_d['log10Score'] <- log10(DEG_d['p_val']) * -1 * DEG_d[input$findMarkersLogBaseDEG] # Log10P is negative so sign is reversed here
     }
 print("A")
 print(dim(DEG_d)[1])
@@ -18532,8 +18727,8 @@ print("B")
       rnk['log10Score'] <- rnk['log10Score'] * -1 }
     rnk <- rnk %>% arrange(-log10Score)
     write.table(rnk, file, sep = "\t", quote = F, row.names = F, col.names=F)
-    })# with progressの最後
-    }) # downloadhanderの最後
+    })# End of withProgress
+    }) # End of downloadHandler
     }, error = function(e) {
       print(paste("Error :  ", e))
       showNotification(paste("Error :  ", e), type = 'error', duration=200)
@@ -18556,7 +18751,7 @@ library(SummarizedExperiment)
 
 sce_data <<- as.SingleCellExperiment(seurat_object, assay=DefaultAssay(seurat_object))
 
-# countがないときはエラーにする
+# Error if counts are not present
 if (!"counts" %in% names(sce_data@assays@data)){
     showNotification('No raw count data present.', type =  'error', duration=200)
     removeModal()
@@ -18571,7 +18766,7 @@ bulkCluster <- input$bulkCluster
 bulkCondition <- input$bulkCondition
 bulkSample <- input$bulkSample
 
-# bulkConditionがorig.identで、bulkSampleと同じ場合は、他に変える。
+# Change bulkCondition if it equals orig.ident and is the same as bulkSample
 print("#2")
 if (bulkSample == bulkCondition){
   metanames <- colnames(seurat_object[[]])
@@ -18581,10 +18776,10 @@ if (bulkSample == bulkCondition){
   showNotification(paste0("Condition ID is set to ",bulkCondition))
   showNotification("Pbs graph may not be shown.", duration=30)
 }
-# sceへの変換で
-# -が.に変えられる
-# ()も.に
-#  spaceは.
+# During conversion to SCE
+# Hyphens are converted to dots
+# Parentheses also converted to dots
+# Spaces converted to dots
 print("#3")
 bulkCluster <- str_replace_all(bulkCluster,'-','.')
 bulkCondition <- str_replace_all(bulkCondition,'-','.')
@@ -18592,7 +18787,7 @@ bulkSample <- str_replace_all(bulkSample,'-','.')
 
 
 print("#4")
-for (x in c("(",")","{","}","[","]"," ")){ #これらを.に変換する
+for (x in c("(",")","{","}","[","]"," ")){ # Convert these to dots
 bulkCluster <- str_replace_all(bulkCluster,fixed(x),'.')
 bulkCondition <- str_replace_all(bulkCondition,fixed(x),'.')
 bulkSample <- str_replace_all(bulkSample,fixed(x),'.')
@@ -18651,8 +18846,8 @@ output$downloadBulk <- downloadHandler(
   },
 
   content = function(file) {
-    # bulk dataのダウンロード
-# 既存fileを消去
+    # Download bulk data
+# Delete existing files
 print("donwloadBulk func")
 print(pb)
       if (dir.exists("bulk_counts")) {
@@ -18662,7 +18857,7 @@ print(pb)
           }
 
       for (i in assayNames(pb)){
-          if (str_detect(i, pattern = "/" )) {print('/ in cluster name') # '/'を除く
+          if (str_detect(i, pattern = "/" )) {print('/ in cluster name') # Remove '/'
            j <- str_remove(i, "/")} else ( j <- i)
           file_name <- paste0("bulk_counts/", j, ".TSV")
           print('file_name')
@@ -18691,7 +18886,7 @@ dimnames(mm) <- list(ei$sample_id, levels(ei$group_id))
 print('mm')
 print(mm)
 contraststr <<- paste0(input$bulkTestIdent, '-',input$bulkTestControl)
-#contrast <- makeContrasts(constrasts = contrast_str, levels = mm) エラーが出て動かないので、matrixを関数を使わずに作る。
+# contrast <- makeContrasts(constrasts = contrast_str, levels = mm) # Workaround error - create matrix without function
 contrast <- matrix(0, nrow=length(levels(ei$group_id)), ncol=1, dimnames= list(levels(ei$group_id), contraststr))
 print('contrast')
 print(contrast)
@@ -18736,7 +18931,7 @@ observeEvent(input$RunMixedTest, {
 
 
 group_id_lev <- levels(sce_data@colData$group_id)
-new_lev <- c(input$bulkTestControl) # levelを変更する
+new_lev <- c(input$bulkTestControl) # Change level
 for (x in group_id_lev){
     if (x != input$bulkTestControl) {new_lev <- c(new_lev, x)}
     }
@@ -18763,7 +18958,7 @@ withProgress(message = 'Calculating...', value = 0, {
           }
 })
 print("Done Calc")
-#フォルダー名
+# Folder name
 data_folder_name <- paste0("Muscat/", "mixedmodel", input$mixedTest, '_', input$bulkTestIdent, '_vs_', input$bulkTestControl)
 if (dir.exists("Muscat")){
 unlink("Muscat", recursive = FALSE, force = FALSE, expand = TRUE)}
@@ -18877,7 +19072,7 @@ output$export_MUSCAT <- downloadHandler(
           if (input$downNum < dim(seurat_object@meta.data)[1]){
             downsampled <- subset(seurat_object, cells = sample(Cells(seurat_object), input$downNum))
             } else {
-              downsampled <- seurat_object #細胞数が少ないときはそのまま使う
+              downsampled <- seurat_object # Use as is when cell number is small
               showNotification("Because the cell number is smaller than the subset number, all cellls are used", duration=30)
             }
           showNotification("Cells were donwsampled")
@@ -18920,7 +19115,7 @@ output$export_MUSCAT <- downloadHandler(
         withProgress(message = 'Making plot', {
           heatmaply(clip(final_mat), Rowv = F, Colv = F, colors = rev(RdBu(256)), showticklabels = c(F, T),
             labRow  = scaled_tabe_final$gene, col_side_colors = tableCl$seurat_clusters, col_side_palette =  cols,
-          height=as.numeric(input$hmHeight), width=as.numeric(input$hmWidth), file = "plot.pdf") # fileが動かない
+          height=as.numeric(input$hmHeight), width=as.numeric(input$hmWidth), file = "plot.pdf") # File parameter not working
           })
         })
       }
@@ -20005,8 +20200,8 @@ output$findMotifsATACExport <- downloadHandler(
         # Run HemaScribe analysis
         library(HemaScribe)
         library(scuttle)
-        source("Rfunc/hemascribe_mod.R") # reductionを指定できるようにしたもの
-        source("Rfunc/hemascape_mod.R") # query.reductionをサポートするバージョン
+        source("Rfunc/hemascribe_mod.R") # Modified version that allows specifying reduction
+        source("Rfunc/hemascape_mod.R") # Version supporting query.reduction
 
         seurat_object <<- HemaScribe(seurat_object, return.full = FALSE, query.reduction = input$utilitiesReductionHemascribe)
         updateSignatures()
@@ -20298,7 +20493,7 @@ output$findMotifsATACExport <- downloadHandler(
         if  (!is.null(trajectoryEnd)){ if(trajectoryEnd == "DO NOT SET"){
           trajectoryEnd <- NULL }}
 
-# sdsをglobalに
+# Make sds global
         sds <- slingshot(reduction[, 1:trajectoryDim], clusterLabels = seurat_object$seurat_clusters, dist.method = input$distmethod,
                          start.clus = trajectoryStart, end.clus = trajectoryEnd, stretch = input$stretch, omega = input$omega)
 
@@ -20378,7 +20573,7 @@ output$findMotifsATACExport <- downloadHandler(
         print("1-------")
 
         updateInputLineageList(names(metaD$all_lin))
-        # globalにlineagelistを保存
+        # Save lineageList to global
         gl_LineageList <<- names(metaD$all_lin)
         updateMetadata()
         session$sendCustomMessage("handler_startLoader", c("traj1_loader", 50))
@@ -20397,7 +20592,7 @@ output$findMotifsATACExport <- downloadHandler(
 
         print("2-------")
 
-        # globalにtrajectory reductionを保存
+        # Save trajectory reduction to global
         gl_trReducShow <<- input$trajectoryReductionShow
 
         if (input$trajectoryReductionShow != input$trajectoryReduction) {
@@ -20455,7 +20650,7 @@ output$findMotifsATACExport <- downloadHandler(
 gl_lineage <<-  "Lineage1"
 
 
-# global変数に保存
+# Save to global variable
 gl_plot_P <<- plot_P
 gl_plot_C  <<- plot_C
 gl_plot_D  <<- plot_D
@@ -20496,7 +20691,7 @@ gl_plot_D  <<- plot_D
 lineage_num <- as.integer(str_remove(input$trajectoryLineageSelect, 'Lineage') )
 
 if (input$trajectoryReductionShow != input$trajectoryReduction) {
-      if (input$trajectoryReductionShow != gl_trReducShow){# reductionが変更されたとき
+      if (input$trajectoryReductionShow != gl_trReducShow){# When reduction is changed
           gl_embedded <<- embedCurves(gl_sds, Embeddings(seurat_object, input$trajectoryReductionShow))
           gl_trReducShow <<- input$trajectoryReductionShow
       }
@@ -20567,7 +20762,7 @@ gl_lineage <<-  input$trajectoryLineageSelect
 
 
         if (input$trajectoryReductionShow != input$trajectoryReduction) {
-      if (input$trajectoryReductionShow != gl_trReducShow){# reductionが変更されたとき
+      if (input$trajectoryReductionShow != gl_trReducShow){# When reduction is changed
           gl_embedded <<- embedCurves(gl_sds, Embeddings(seurat_object, input$trajectoryReductionShow))
           gl_trReducShow <<- input$trajectoryReductionShow
       }
@@ -20759,7 +20954,7 @@ print('========================================')
 
 if (input$nichnetDatabase == "Nichenet"){
        if(organism == "mouse")  {
-   #     seurat_object <<- alias_to_symbol_seurat(seurat_object, "mouse") # これはデータの遺伝子名は変更されない
+   #     seurat_object <<- alias_to_symbol_seurat(seurat_object, "mouse") # This does not change gene names in data
    #    showNotification("Mouse gene symbols have been updated.", duration = 60)
 lr_network = readRDS('nichenetr_helper_files/lr_network_mouse_21122021.rds')
 ligand_target_matrix = readRDS("nichenetr_helper_files/ligand_target_matrix_nsga2r_final_mouse.rds")
@@ -20856,14 +21051,14 @@ if (input$subsettingNichenet){
   print(levels(Idents(seurat_object)))
 }
 
-# 以後seurat_objectについて_を-へ変換する
-# reciverなども
+# Thereafter convert underscores to hyphens for seurat_object
+# Including receivers etc
 seurat_object@meta.data['seurat_clusters'] <<- lapply(seurat_object@meta.data['seurat_clusters'], function(x) {return (str_replace_all(x, "_", "-"))})
 
 print(levels(Idents(seurat_object)))
-seurat_object$seurat_clusters <<- as.factor(seurat_object$seurat_clusters) # factorに確実にもどす
+seurat_object$seurat_clusters <<- as.factor(seurat_object$seurat_clusters) # Ensure conversion back to factor
 
-# NAチェックと警告
+# NA check and warning
 if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
   showNotification(
     paste("Warning: seurat_clusters contains", sum(is.na(seurat_object$seurat_clusters)), "NA values. If you want to manipulate them. use 'Rename NaN in an identity'."),
@@ -20872,7 +21067,7 @@ if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
   )
 }
 
-Idents(seurat_object) <<- seurat_object$seurat_clusters # subsettingのときに必要
+Idents(seurat_object) <<- seurat_object$seurat_clusters # Needed during subsetting
 
 receiver = input$ligandReceptorReciever
 sender_celltypes = input$ligandReceptorSender
@@ -20916,7 +21111,7 @@ if (is_assay5(seurat_object)){
     DefaultAssay(seurat_temp) <- "RNA"
     print(str(seurat_temp))
     expressed_genes_receiver = get_expressed_genes(receiver,seurat_temp, pct = 0.10, assay_oi = seurat_temp@active.assay)
-} # RNAでないときの最後
+} # End of when not RNA
 } else {
 if (is_assay5(seurat_object)){
   seurat_temp <- seurat_object
@@ -20992,7 +21187,7 @@ print(ligand_activities)
 
 
 ligand_activities = ligand_activities %>% arrange(-aupr_corrected) %>% mutate(rank = rank(plyr::desc(aupr_corrected)))
-#descのエラーが出るため、書き下し -> plyrを指定すると動くようになった。
+# Error in desc - workaround: specify plyr to make it work
 
 #ligand_activities <- ligand_activities[order(ligand_activities$aupr_corrected,decreasing=T),]
 #ligand_activities['rank'] <- row(ligand_activities)[,1]
@@ -21026,7 +21221,7 @@ output$p_ligand_target_network <- renderPlot(p_ligand_target_network)
         lr_network_top = lr_network %>% filter(from %in% potential_ligands & to %in% expressed_receptors) %>% distinct(from,to)
         best_upstream_receptors = lr_network_top %>% pull(to) %>% unique()
 
-# best upstream ligandsを指定していない 全リガンドになっている
+# Best upstream ligands not specified - all ligands included
 if (goi_analysis) {
         lr_network_top_df_large <- weighted_networks_lr %>% dplyr::filter(from %in% best_upstream_ligands & to %in% best_upstream_receptors)
 } else {
@@ -21036,9 +21231,9 @@ if (goi_analysis) {
 
 
         export_ligandReceptor_full_RNA <<- lr_network_top_df_large
-        # 余分な列を除く
+        # Remove extra columns
         lr_network_top_df_large <- lr_network_top_df_large[c('from','to','weight')]
-        lr_network_top_df <- lr_network_top_df_large %>% tidyr::spread("from","weight",fill = 0) #tidyrを指定する
+        lr_network_top_df <- lr_network_top_df_large %>% tidyr::spread("from","weight",fill = 0) # Specify tidyr
         print('lr_network_top_df_large')
         print(lr_network_top_df_large)
         print('lr_network_top_df')
@@ -21120,15 +21315,15 @@ output$p_ligand_aupr <- renderPlot(p_ligand_aupr)
 
       }
 
-# priority解析分
+# Priority analysis section
 if ((goi_analysis) & (input$runNichenetPriority) & (!is.null(input$NichenetDEidentTest)) & (length(sender_celltypes) == 1 )) {showNotification("At least two sender cell types aer needed", type = 'error', duration = 60) }
 
 if ((goi_analysis) & (input$runNichenetPriority) & (!is.null(input$NichenetDEidentTest)) & (length(sender_celltypes)> 1 )) {
 
 print("1------------")
-# sender cellsが複数必要
+# Multiple sender cells required
 showNotification("This may take a long time...", duration = 30)
-# referenceはoiでないものとする
+# Reference is not oi
 NichenetDEident_levels <- levels(seurat_object[[]][[input$NichenetDEident]])
 
 condition_oi <- input$NichenetDEidentTest
@@ -21187,7 +21382,7 @@ DE_table <- calculate_de(seurat_object, celltype_colname = "seurat_clusters",
                          condition_colname = input$NichenetDEident, condition_oi = condition_oi,
                          features = union(expressed_ligands, expressed_receptors))
 showNotification("More to go...", duration = 30)
-print("# Average expression information  ## _が-に変換される")
+print("# Average expression information  ## Underscores converted to hyphens")
 expression_info <- get_exprs_avg(seurat_object, "seurat_clusters", condition_colname = input$NichenetDEident, condition_oi = condition_oi)
 
 print("# Calculate condition specificity - only for datasets with two conditions!")
@@ -21286,13 +21481,13 @@ output$DE_dotplot <- renderPlot(DE_dotplot)
     } else {print("Just one cell type in sender")}
 
 
-} #prioritization解析の終わり
+} # End of prioritization analysis
 
 #### circloid
 library(circlize)
 
 print("Circloid------------")
-# condition_oiが設定されていない場合(prioritizationを行っていない場合)
+# When condition_oi is not set (prioritization not performed)
 
 if ((is.null(input$NichenetDEidentTest)) | (!input$runNichenetPriority) | (!exists("condition_oi"))) {
 condition_oi <- 'UnprioritizedLigands'
@@ -21325,7 +21520,7 @@ print(general_ligands)
 print("sender_ligand_assignment")
 print(sender_ligand_assignment)
 specific_ligands = list()
-if (length(sender_ligand_assignment) != 0){ # sender側の細胞腫が１種類のときに対応
+if (length(sender_ligand_assignment) != 0){ # Handle case with single cell type on sender side
 for (i in sender_celltypes) {
     specific_ligands[[i]] = sender_ligand_assignment[[i]] %>% names() %>% setdiff(general_ligands)
 }
@@ -21345,18 +21540,18 @@ ligand_type_indication_df = tibble(
   ligand = c(unname(unlist(specific_ligands)), general_ligands))
 
 print('Define the ligand-target links of interest')
-# priorityで変更している可能性があるので再度作成
+# May be changed by priority so recreate
 active_ligand_target_links_df = best_upstream_ligands %>% lapply(get_weighted_ligand_target_links,geneset = geneset_oi, ligand_target_matrix = ligand_target_matrix, n = 200) %>% bind_rows() %>% drop_na()
 
 active_ligand_target_links_df = active_ligand_target_links_df %>% dplyr::mutate(target_type = paste0(condition_oi,'vs',condition_reference)) %>% inner_join(ligand_type_indication_df) # if you want ot make circos plots for multiple gene sets, combine the different data frames and differentiate which target belongs to which gene set via the target type
 
-# active_ligand_target_links_dfをglに
+# Add active_ligand_target_links_df to gl
 gl_active_ligand_target_links_df <<- active_ligand_target_links_df
 
-#cutoff値をつける
+# Add cutoff value
 cutoff_include_all_ligands = active_ligand_target_links_df$weight %>% quantile(input$cutoff_include_all_ligands_threshold/100)
 
-gl_default_cutoff <<- input$cutoff_include_all_ligands_threshold #ここを通るときの値を保存しておく
+gl_default_cutoff <<- input$cutoff_include_all_ligands_threshold # Save value when passing through here
 
 print('cutoff_include_all_ligands')
 print(cutoff_include_all_ligands)
@@ -21371,7 +21566,7 @@ print(ligands_to_remove)
 print('targets_to_remove')
 print(targets_to_remove)
 
-# circos_linksがactive ligand target links
+# circos_links are active ligand target links
 circos_links = active_ligand_target_links_df %>% filter(!target %in% targets_to_remove &!ligand %in% ligands_to_remove)
 print('circos_links')
 print(circos_links)
@@ -21385,7 +21580,7 @@ col_length <- length(ligand_type_names)
 print('col_length')
 print(col_length)
 
-# 色を作る
+# Create colors
         #prepare colors
         if (input$nichenetColorPalette == "Set1") {
           if (col_length<10)
@@ -21411,7 +21606,7 @@ print(col_length)
 
 print('cols')
 print(cols)
-grid_col_ligand <- cols[1:col_length] # brewer.palは最低3色が戻る
+grid_col_ligand <- cols[1:col_length] # brewer.pal returns at least 3 colors
 names(grid_col_ligand) <- ligand_type_names
 grid_col_target =c("tomato")
 names(grid_col_target) <- paste0(condition_oi,'vs',condition_reference)
@@ -21461,13 +21656,13 @@ width_different_cell = 6
 width_ligand_target = 15
 width_same_cell_same_target_type = 0.5
 
-ligand_order_list  = str_remove_all(ligand_order, " ") #もとのligand orderにはスペースが入っている
+ligand_order_list  = str_remove_all(ligand_order, " ") # Original ligand order contains spaces
 
 gaps <- c()
 for (i in specific_ligands){
     print(intersect(i, ligand_order_list))
   if (length(intersect(i, ligand_order_list))>0){
-    gaps <- c(gaps, rep(width_same_cell_same_target_type, times = (length(intersect(i, ligand_order_list)) - 1 )), width_different_cell) #細胞の間なので1を引く
+    gaps <- c(gaps, rep(width_same_cell_same_target_type, times = (length(intersect(i, ligand_order_list)) - 1 )), width_different_cell) # Subtract 1 for between cells
     } }
 if (length(intersect(general_ligands, ligand_order_list))>0){
 gaps <- c(gaps, rep(width_same_cell_same_target_type, times = (length(intersect(general_ligands, ligand_order_list)) - 1) ), width_ligand_target)
@@ -21518,7 +21713,7 @@ legend("topleft", legend = grid_col_tbl_ligand[['ligand_type']], pch=15, pt.cex=
 mtext("Lingand cell-type", at=0.2, cex=2)
 })
 
-#global variablesに追加する
+# Add to global variables
 gl_gaps <<- gaps
 gl_cols <<- cols
 gl_links_circle <<- links_circle
@@ -21532,7 +21727,7 @@ gl_cutoff_include_all_ligands <<- cutoff_include_all_ligands
 gl_grid_col_tbl_ligand <<- grid_col_tbl_ligand
 
 
-#============ L_R circos  startがlr_network_top_df (L-R info)
+# ============ L_R circos start is lr_network_top_df (L-R info)
 
 print('L-R circos')
 print('lr_network_top_df org')
@@ -21598,7 +21793,7 @@ order = c(ligand_order,receptor_order)
 #gaps <- c()
 #for (i in specific_ligands){
 #  if (length(i)>1){
-#    gaps <- c(gaps, rep(width_same_cell_same_target_type, times = (length(i)) - 1 ), width_different_cell) #細胞の間なので1を引く
+#    gaps <- c(gaps, rep(width_same_cell_same_target_type, times = (length(i)) - 1 ), width_different_cell) # Subtract 1 for between cells
 #    }}
 #if (length(general_ligands)>1){
 #gaps <- c(gaps, rep(width_same_cell_same_target_type, times = (length(general_ligands)) - 1 ), width_ligand_target)
@@ -21607,14 +21802,14 @@ order = c(ligand_order,receptor_order)
 #gaps <- c(gaps, rep(width_same_cell_same_target_type, times = (length(grid_receptor_color) - 1)), width_ligand_target)
 
 
-ligand_order_list  = str_remove_all(ligand_order, " ") #もとのligand orderにはスペースが入っている
+ligand_order_list  = str_remove_all(ligand_order, " ") # Original ligand order contains spaces
 
 gaps <- c()
 for (i in specific_ligands){
     print(intersect(i, ligand_order_list))
   if (length(intersect(i, ligand_order_list))>1){
-    gaps <- c(gaps, rep(width_same_cell_same_target_type, times = (length(intersect(i, ligand_order_list)) - 1 )), width_different_cell) #細胞の間なので1を引く
-    } else if (length(intersect(i, ligand_order_list))==1){ #ひとつだけのとき
+    gaps <- c(gaps, rep(width_same_cell_same_target_type, times = (length(intersect(i, ligand_order_list)) - 1 )), width_different_cell) # Subtract 1 for between cells
+    } else if (length(intersect(i, ligand_order_list))==1){ # When there is only one
       gaps <- c(gaps, width_different_cell)
       }}
 if (length(intersect(general_ligands, ligand_order_list))>1){
@@ -21653,9 +21848,9 @@ gl_general_ligands <<- general_ligands
 
 
 
-} #circloid終わり
+} # End of circloid
 
-# subsetting戻す
+# Restore subsetting
 if (input$subsettingNichenet){
   seurat_object <<- seurat_org
   rm(seurat_org)
@@ -21714,9 +21909,9 @@ observeEvent(input$RedrawCircos, {
     {
 
 
-#もしcutoff_include_all_ligands_thresholdが変更されている場合は作り直し
+# If cutoff_include_all_ligands_threshold is changed, recreate
 
-if (gl_default_cutoff != input$cutoff_include_all_ligands_threshold) { #thresholdがへんこうされた場合######
+if (gl_default_cutoff != input$cutoff_include_all_ligands_threshold) { # If threshold is changed ######
 
 gl_default_cutoff <<- input$cutoff_include_all_ligands_threshold
 
@@ -21728,16 +21923,16 @@ general_ligands <- gl_general_ligands
 
 lr_network_top_df <- gl_lr_network_top_df
 
-# circos_linksから作り直し
+# Recreate from circos_links
 
 active_ligand_target_links_df <- gl_active_ligand_target_links_df
 
 saveRDS(active_ligand_target_links_df, 'active_ligand_target_links_df.rds')
 
-#cutoff値をつける
+# Add cutoff value
 cutoff_include_all_ligands = active_ligand_target_links_df$weight %>% quantile(input$cutoff_include_all_ligands_threshold/100)
 
-gl_default_cutoff <<- input$cutoff_include_all_ligands_threshold #ここを通るときの値を保存しておく
+gl_default_cutoff <<- input$cutoff_include_all_ligands_threshold # Save value when passing through here
 
 print('cutoff_include_all_ligands')
 print(cutoff_include_all_ligands)
@@ -21752,7 +21947,7 @@ print(ligands_to_remove)
 print('targets_to_remove')
 print(targets_to_remove)
 
-# circos_linksがactive ligand target links
+# circos_links are active ligand target links
 circos_links = active_ligand_target_links_df %>% filter(!target %in% targets_to_remove &!ligand %in% ligands_to_remove)
 print('circos_links')
 print(circos_links)
@@ -21766,7 +21961,7 @@ col_length <- length(ligand_type_names)
 print('col_length')
 print(col_length)
 
-# 色を作る
+# Create colors
         #prepare colors
         if (input$nichenetColorPalette == "Set1") {
           if (col_length<10)
@@ -21792,7 +21987,7 @@ print(col_length)
 
 print('cols')
 print(cols)
-grid_col_ligand <- cols[1:col_length] # brewer.palは最低3色が戻る
+grid_col_ligand <- cols[1:col_length] # brewer.pal returns at least 3 colors
 names(grid_col_ligand) <- ligand_type_names
 grid_col_target =c("tomato")
 names(grid_col_target) <- paste0(condition_oi,'vs',condition_reference)
@@ -21836,13 +22031,13 @@ width_different_cell = 6
 width_ligand_target = 15
 width_same_cell_same_target_type = 0.5
 
-ligand_order_list  = str_remove_all(ligand_order, " ") #もとのligand orderにはスペースが入っている
+ligand_order_list  = str_remove_all(ligand_order, " ") # Original ligand order contains spaces
 
 gaps <- c()
 for (i in specific_ligands){
     print(intersect(i, ligand_order_list))
   if (length(intersect(i, ligand_order_list))>0){
-    gaps <- c(gaps, rep(width_same_cell_same_target_type, times = (length(intersect(i, ligand_order_list)) - 1 )), width_different_cell) #細胞の間なので1を引く
+    gaps <- c(gaps, rep(width_same_cell_same_target_type, times = (length(intersect(i, ligand_order_list)) - 1 )), width_different_cell) # Subtract 1 for between cells
     } }
 if (length(intersect(general_ligands, ligand_order_list))>0){
 gaps <- c(gaps, rep(width_same_cell_same_target_type, times = (length(intersect(general_ligands, ligand_order_list)) - 1) ), width_ligand_target)
@@ -21865,7 +22060,7 @@ print(cutoff_include_all_ligands)
 
 
 
-#global variablesに追加する
+# Add to global variables
 gl_gaps <<- gaps
 gl_cols <<- cols
 gl_links_circle <<- links_circle
@@ -21879,7 +22074,7 @@ gl_cutoff_include_all_ligands <<- cutoff_include_all_ligands
 gl_grid_col_tbl_ligand <<- grid_col_tbl_ligand
 
 
-#============ L_R circos  startがlr_network_top_df (L-R info)
+# ============ L_R circos start is lr_network_top_df (L-R info)
 
 print('L-R circos')
 #print('lr_network_top_df org')
@@ -21940,14 +22135,14 @@ ligand_order = c(unname(unlist(specific_ligands)), general_ligands) %>% c(paste(
 order = c(ligand_order,receptor_order)
 
 
-ligand_order_list  = str_remove_all(ligand_order, " ") #もとのligand orderにはスペースが入っている
+ligand_order_list  = str_remove_all(ligand_order, " ") # Original ligand order contains spaces
 
 gaps <- c()
 for (i in specific_ligands){
     print(intersect(i, ligand_order_list))
   if (length(intersect(i, ligand_order_list))>1){
-    gaps <- c(gaps, rep(width_same_cell_same_target_type, times = (length(intersect(i, ligand_order_list)) - 1 )), width_different_cell) #細胞の間なので1を引く
-    } else if (length(intersect(i, ligand_order_list))==1){ #ひとつだけのとき
+    gaps <- c(gaps, rep(width_same_cell_same_target_type, times = (length(intersect(i, ligand_order_list)) - 1 )), width_different_cell) # Subtract 1 for between cells
+    } else if (length(intersect(i, ligand_order_list))==1){ # When there is only one
       gaps <- c(gaps, width_different_cell)
       }}
 if (length(intersect(general_ligands, ligand_order_list))>1){
@@ -21984,14 +22179,14 @@ lr_grid_col_tbl_ligand <<- grid_col_tbl_ligand
 
 
 ###############################################
-}#ここまででglの計算をする
+} # Up to here calculates gl
 
 cutoff_include_all_ligands <- gl_cutoff_include_all_ligands
 
 if ((input$circostype == '1') |  (input$circostype == '2')) {
 
 
-# 色を作る
+# Create colors
         #prepare colors
         if (input$nichenetColorPalette == "Set1") {
           if (gl_col_length<10)
@@ -22015,7 +22210,7 @@ if ((input$circostype == '1') |  (input$circostype == '2')) {
           }
         }
 
-#色を変換する
+# Convert colors
 color_dict <- list()
 x = 1
 for (i in gl_cols){
@@ -22098,7 +22293,7 @@ mtext("Lingand cell-type", at=0.2, cex=2)
 
 } else { print('L-R circos=======================================================')
 
-# 色を作る
+# Create colors
         #prepare colors
         if (input$nichenetColorPalette == "Set1") {
           if (gl_col_length<10)
@@ -22122,7 +22317,7 @@ mtext("Lingand cell-type", at=0.2, cex=2)
           }
         }
 
-#色を変換する
+# Convert colors
 color_dict <- list()
 x = 1
 for (i in lr_cols){
@@ -22218,20 +22413,20 @@ mtext("Lingand cell-type", at=0.2, cex=2)
 #circos save
 output$circosdownloaderPDF <- downloadHandler(
   filename = function() {
-    # ファイル名を動的に生成
+    # Dynamically generate file name
     paste0("CircosPlot.", input$circosFigtype)
   },
   content = function(file) {
-    # デバッグ情報
+    # Debug information
     print("Starting download handler")
     print(paste("Requested file type:", input$circosFigtype))
     
-    # すべての状態をクリア
+    # Clear all states
     if (exists("last_plot")) rm(last_plot)
     circos.clear()
-    graphics.off() # すべてのグラフィックデバイスを確実に閉じる
+    graphics.off() # Ensure all graphics devices are closed
     
-    # 一時ファイルの完全削除
+    # Complete deletion of temporary files
     temp_files <- c("plot.svg", "plot.png", "plot.pdf")
     sapply(temp_files, function(f) {
       if (file.exists(f)) {
@@ -22239,11 +22434,11 @@ output$circosdownloaderPDF <- downloadHandler(
       }
     })
     
-    # 一時ファイルパスの設定
+    # Set temporary file path
     temp_file <- tempfile(pattern = "circos_", fileext = paste0(".", input$circosFigtype))
     print(paste("Using temp file:", temp_file))
     
-    # グラフィックデバイスを開く
+    # Open graphics device
     tryCatch({
       print("Opening graphics device")
       switch(input$circosFigtype,
@@ -22313,10 +22508,10 @@ circos.track(track.index = 1, panel.fun = function(x, y) {
     print("Closing device")
       dev.off()
       
-      # ファイルの存在確認
+      # Check file existence
       print(paste("Checking if temp file exists:", file.exists(temp_file)))
       
-      # ファイルをコピー
+      # Copy file
       print("Copying file to destination")
       success <- file.copy(temp_file, file, overwrite = TRUE)
       print(paste("File copy success:", success))
@@ -22326,7 +22521,7 @@ circos.track(track.index = 1, panel.fun = function(x, y) {
       if (!is.null(dev.list())) dev.off()
       stop(e)
     }, finally = {
-      # クリーンアップ
+      # Cleanup
       print("Final cleanup")
       circos.clear()
       graphics.off()
@@ -22344,7 +22539,7 @@ circos.track(track.index = 1, panel.fun = function(x, y) {
       else {
         showModal(modalDialog(div('Analysis in Progress. This operation may take several minutes, please wait...', style='color:#ffffff; background-color:#222d32;'), footer = NULL, style = 'font-size:20px; text-align:center;position:absolute;')) #position:absolute;top:50%;left:50%
         shinyjs::show("cellchat_loader")
-          # directoryを作る
+          # Create directory
         if (dir.exists("cellchat")) {
             unlink("cellchat/*", recursive = TRUE)
             }
@@ -22362,14 +22557,14 @@ if (!input$uploadcellchatres){
           showNotification("This may take a very very long time.....")
 
           df <- seurat_object
-          Idents(df) <- as.factor(df@meta.data[,input$cellchatIdent]) #目的をactive identへ
-          # '0'は名前に使えないのでこれに対する対応
-          # seurat_objectのrenameができないので、ここはlocalにコピーする
+          Idents(df) <- as.factor(df@meta.data[,input$cellchatIdent]) # Set as active ident
+          # Handle '0' as it cannot be used as a name
+          # Cannot rename seurat_object, so copy locally here
 
 
     seurat_object$seurat_clusters <<- seurat_object@meta.data[, input$cellchatIdent]
 
-# NAチェックと警告
+# NA check and warning
 if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
   showNotification(
     paste("Warning: seurat_clusters contains", sum(is.na(seurat_object$seurat_clusters)), "NA values"),
@@ -22382,7 +22577,7 @@ if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
     updateInputLRclusters()
 
 
-          # v5 assayは V3に変換
+          # Convert v5 assay to V3
           if (is_assay5(df)){
             df[["RNA"]] <- as(object = df[[DefaultAssay(df)]], Class = "Assay")
             DefaultAssay(df) <- "RNA"
@@ -22394,7 +22589,7 @@ if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
           if ('0' %in% ident_levels){
             showNotification("Activity identity contains 0 as the name of a cluster. This cluster name is converted to zero.",
               type = 'error', duration = 60)
-#            df <<- RenameIdents(df,  '0' = 'zero') # RenameIdentsは動かない。
+#            df <<- RenameIdents(df,  '0' = 'zero') # RenameIdents doesn't work
             print(ident_levels)
             ident_levels[which(ident_levels == '0' )] <- "zero"
              levels(Idents(df)) <- ident_levels
@@ -22407,7 +22602,7 @@ if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
           cellchat <- setIdent(cellchat, ident.use = input$cellchatIdent)
 
 
-          # humanへ
+          # To human
           if ((organism == 'mouse') & (input$cellchatDB_use == 'CellPhoneDB')){
             print("mouse_cellphoneDB")
             library(nichenetr)
@@ -22503,7 +22698,7 @@ return()
 
 withProgress(message = 'Generating plots...', value = 0.1, {
 
-# グラフでエラーになることがあるので、ここはtrycatch
+# Errors may occur with graphs, so use trycatch here
 tryCatch({
           mat <- cellchat@net$weight
           write.table(mat, 'cellchat/weight_matrix.tsv', sep = "\t", quote = F, col.names=NA)
@@ -22519,7 +22714,7 @@ p1 <- netVisual_circle(cellchat@net$count, vertex.weight = groupSize, weight.sca
                      title.name = "Number of interactions")
 p2 <- netVisual_circle(cellchat@net$weight, vertex.weight = groupSize, weight.scale = T, label.edge= F,
                      title.name = "Interaction weights/strength")
-print(p1) # printしないとうまく行かないようである
+print(p1) # Appears not to work well without print
 print(p2)
 dev.off()
 
@@ -22585,10 +22780,10 @@ while (!is.null(dev.list()))  dev.off()
 
           qs_save(cellchat, 'cellchat/cellchat.qs2', nthreads=4)
 
-          gl_cellchat <<- cellchat # global変数へ
+          gl_cellchat <<- cellchat # To global variable
           gl_cellchat1 <<- NULL
           gl_cellchat2 <<- NULL
-          # pathwayのupdate
+          # Update pathway
           all_pathway <- cellchat@netP$pathways
           updateSelectInput(session, "cellchatSignaling", choices = all_pathway)
 
@@ -22603,7 +22798,7 @@ write.table(cellchat@net$weight,
 
 
 
-}) # progressの最後
+}) # End of progress
           showNotification("Data are on CellChat tab.",  type = 'error', duration = 120)
           }
       }, error = function(e) {
@@ -22632,7 +22827,7 @@ write.table(cellchat@net$weight,
       else {
         showModal(modalDialog(div('Analysis in Progress. This operation may take several minutes, please wait...', style='color:#ffffff; background-color:#222d32;'), footer = NULL, style = 'font-size:20px; text-align:center;position:absolute;')) #position:absolute;top:50%;left:50%
         shinyjs::show("cellchat_loader")
-          # directoryを作る
+          # Create directory
         if (dir.exists("cellchat")) {
             unlink("cellchat/*", recursive = TRUE)
             }
@@ -22653,20 +22848,20 @@ if (!input$uploadcellchatres){
 
           df <- seurat_object
 
-          # v5 assayは V3に変換
+          # Convert v5 assay to V3
           if (is_assay5(df)){
             df[["RNA"]] <- as(object = df[[DefaultAssay(df)]], Class = "Assay")
             DefaultAssay(df) <- "RNA"
             showNotification("Assay5 object was converted to assay3 for cellchat calc.")
           }
 
-          Idents(df) <- as.factor(df@meta.data[,input$cellchatIdent]) #目的をactive identへ
-          # '0'は名前に使えないのでこれに対する対応
-          # seurat_objectのrenameができないので、ここはlocalにコピーする
+          Idents(df) <- as.factor(df@meta.data[,input$cellchatIdent]) # Set as active ident
+          # Handle '0' as it cannot be used as a name
+          # Cannot rename seurat_object, so copy locally here
 
     seurat_object$seurat_clusters <<- seurat_object@meta.data[, input$cellchatIdent]
 
-# NAチェックと警告
+# NA check and warning
 if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
   showNotification(
     paste("Warning: seurat_clusters contains", sum(is.na(seurat_object$seurat_clusters)), "NA values"),
@@ -22682,7 +22877,7 @@ if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
           if ('0' %in% ident_levels){
             showNotification("Activity identity contains 0 as the name of a cluster. This cluster name is converted to zero.",
               type = 'error', duration = 60)
-#            df <<- RenameIdents(df,  '0' = 'zero') # RenameIdentsは動かない。
+#            df <<- RenameIdents(df,  '0' = 'zero') # RenameIdents doesn't work
             print(ident_levels)
             ident_levels[which(ident_levels == '0' )] <- "zero"
              levels(Idents(df)) <- ident_levels
@@ -22699,7 +22894,7 @@ if (length(split_group) != 2){
     return()
 }
 
-# identsで分けるのがうまくかけないので、cellで分ける
+# Doesn't work well dividing by idents so divide by cells
 df1 <- subset(df, cells = row.names(df[[]][df[[input$cellchatSplit]][[input$cellchatSplit]] == split_group[1],]))
 df2 <- subset(df, cells = row.names(df[[]][df[[input$cellchatSplit]][[input$cellchatSplit]] == split_group[2],]))
 cellchat.1 <- createCellChat(df1, assay = DefaultAssay(df), do.sparse = T)
@@ -22708,7 +22903,7 @@ cellchat.2 <- createCellChat(df2, assay = DefaultAssay(df), do.sparse = T)
 cellchat.2 <- setIdent(cellchat.2, ident.use = input$cellchatIdent)
 
 
-          # humanへ
+          # To human
           if ((organism == 'mouse') & (input$cellchatDB_use == 'CellPhoneDB')){
             print("mouse_cellphoneDB")
             library(nichenetr)
@@ -22825,7 +23020,7 @@ cellchat <- mergeCellChat(list(cellchat.1, cellchat.2), add.names = split_group 
 
 print(str(cellchat))
 
-}) # progressの最後
+}) # End of progress
 
 showNotification("Computation is done. Start generating plots...")
 
@@ -22847,7 +23042,7 @@ cell_types <- levels(cellchat@idents$joint)
 } else { showNotificaion("Cellchat data have not been uploaded.", type='error')
 return()
 }
-} # uploadの最後
+} # End of upload
 
 object.list <- list(assign(split_group[1], cellchat.1),  assign(split_group[2], cellchat.2))
 
@@ -22857,13 +23052,13 @@ incProgress(0.1)
 library(cowplot)
 library(ComplexHeatmap)
 
-g1 <- compareInteractions(cellchat, show.legend = F, group = c(1,2)) # legendをTrueに
+g1 <- compareInteractions(cellchat, show.legend = F, group = c(1,2)) # Set legend to True
 g2 <- compareInteractions(cellchat, show.legend = F, group = c(1,2), measure = "weight")
 print(wrap_plots(g1, g2))
 ggsave("cellchat/interaction_number_strength.pdf", width = 400/72, height = 200/72, device = cairo_pdf)
 
 cairo_pdf("cellchat/differenetial_interaction.pdf", width = 1200/72,  height = 600/72)
-par(mfrow = c(1,2), xpd=TRUE) #以下のようにしないと横並びのグラフにならなかった。
+par(mfrow = c(1,2), xpd=TRUE) # Needed this format to get side-by-side graphs
 g1 <- netVisual_diffInteraction(cellchat, weight.scale = T)
 g2 <- netVisual_diffInteraction(cellchat, weight.scale = T, measure = "weight")
 replayPlot(g1)
@@ -22995,7 +23190,7 @@ p1 <- netAnalysis_signalingRole_heatmap(object.list[[i]], pattern = "outgoing", 
                                         title = split_group[i], width = 10, height = 12)
 p2 <- netAnalysis_signalingRole_heatmap(object.list[[i+1]], pattern = "outgoing", signaling = pathway.union,
                                         title = split_group[i+1], width = 10, height = 12)
-# complex heatmapはこのようにする
+# Complex heatmaps are done this way
 #png("cellchat/outgoing_signaling_pattern.png", width = 850,  height =500)
 wrap_plots(grid.grabExpr(draw(p1)),grid.grabExpr(draw(p2)))
 ggsave("cellchat/outgoing_signaling_pattern.pdf", width = 850/72,  height = 500/72, device = cairo_pdf)
@@ -23007,7 +23202,7 @@ p1 <- netAnalysis_signalingRole_heatmap(object.list[[i]], pattern = "incoming", 
                                         title = split_group[i], width = 10, height = 12)
 p2 <- netAnalysis_signalingRole_heatmap(object.list[[i+1]], pattern = "incoming", signaling = pathway.union,
                                         title = split_group[i+1], width = 10, height = 12)
-# complex heatmapはこのようにする
+# Complex heatmaps are done this way
 #png("cellchat/ingoing_signaling_pattern.png", width = 850,  height =500)
 wrap_plots(grid.grabExpr(draw(p1)),grid.grabExpr(draw(p2)))
 ggsave("cellchat/ingoing_signaling_pattern.pdf", width = 850/72,  height = 500/72, device = cairo_pdf)
@@ -23021,7 +23216,7 @@ p1 <- netAnalysis_signalingRole_heatmap(object.list[[i]], pattern = "all", signa
                                         title = split_group[i], width = 10, height = 12)
 p2 <- netAnalysis_signalingRole_heatmap(object.list[[i+1]], pattern = "all", signaling = pathway.union,
                                         title = split_group[i+1], width = 10, height = 12)
-# complex heatmapはこのようにする
+# Complex heatmaps are done this way
 #png("cellchat/overall_signaling_pattern.png", width = 850,  height =500)
 wrap_plots(grid.grabExpr(draw(p1)),grid.grabExpr(draw(p2)))
 ggsave("cellchat/overall_signaling_pattern.pdf", width = 850/72,  height = 500/72, device = cairo_pdf)
@@ -23054,9 +23249,9 @@ print(paste0('Pathway: ', x))
 tryCatch({
 ht <- list()
 weight.max <- getMaxWeight(object.list, slot.name = c("netP"), attribute = x) # control the edge weights across different datasets
-col_fun <- circlize::colorRamp2(c(0, weight.max), c("white", "#FF4433")) #色を共通にする
+col_fun <- circlize::colorRamp2(c(0, weight.max), c("white", "#FF4433")) # Use common colors
 for (i in 1:length(object.list)) {
-   ht[[i]] <- netVisual_heatmap(object.list[[i]], signaling = x, # colorをmin 0, maxを先に作ったcolor_funで計算する
+   ht[[i]] <- netVisual_heatmap(object.list[[i]], signaling = x, # Calculate color with min 0, max using pre-made color_fun
        color.heatmap = c('#ffffff', col_fun(getMaxWeight(object.list[i], slot.name = c("netP"), attribute = x))),slot.name = 'netP',
        title.name = split_group[i])
 }
@@ -23078,7 +23273,7 @@ write.table(cellchat@net[[i]]$weight,
 
 }
 
-}, error = function(e) { #エラーが出るときはscaleを合わさない
+}, error = function(e) { # Don't match scale when error occurs
    showNotification(paste0("Error for pathway: ", x), duration = 90)
   showNotification(paste0("The scale may be different for the heatmaps comparing of ", x), duration = NULL)
    for (i in 1:length(object.list)) {
@@ -23090,7 +23285,7 @@ print(wrap_plots(grid.grabExpr(draw(ht[[1]])), grid.grabExpr(draw(ht[[2]]))) +  
   )
 ggsave(paste0("cellchat/comparison_heatmap/", x, ".pdf"), width = 850/72,  height = 400/72, device = cairo_pdf)
 
-}) # tryCatchの終わり
+}) # End of tryCatch
         }}
 
 
@@ -23111,7 +23306,7 @@ while (!is.null(dev.list()))  dev.off()
         }}
 
 
-col_fun <- circlize::colorRamp2(c(0, max(cellchat.1@net$weight, cellchat.2@net$weight)), c("white", "#FF4433")) #色を共通にする
+col_fun <- circlize::colorRamp2(c(0, max(cellchat.1@net$weight, cellchat.2@net$weight)), c("white", "#FF4433")) # Use common colors
 
 g1 <- netVisual_heatmap(cellchat.1, measure="weight", color.heatmap = c('#ffffff', col_fun(max(cellchat.1@net$weight))),
                  font.size=12, font.size.title=14, title.name = paste0("Interaction strength of ",split_group[1]))
@@ -23127,7 +23322,7 @@ ggsave(paste0("cellchat/communication_weight_heatmap.pdf"), width = 850/72,  hei
 
 # interaction number
 
-col_fun <- circlize::colorRamp2(c(0, max(cellchat.1@net$count, cellchat.2@net$count)), c("white", "#FF4433")) #色を共通にする
+col_fun <- circlize::colorRamp2(c(0, max(cellchat.1@net$count, cellchat.2@net$count)), c("white", "#FF4433")) # Use common colors
 
 g1 <- netVisual_heatmap(cellchat.1, measure="count", color.heatmap = c('#ffffff', col_fun(max(cellchat.1@net$count))),
                  font.size=12, font.size.title=14, title.name = split_group[1])
@@ -23137,17 +23332,17 @@ print(wrap_plots(grid.grabExpr(draw(g1)), grid.grabExpr(draw(g2))) +  plot_annot
 ggsave(paste0("cellchat/communication_number_heatmap.pdf"), width = 850/72,  height = 400/72, device = cairo_pdf)
 
 
-}) # progressの最後
+}) # End of progress
 
           qs_save(cellchat, 'cellchat/cellchat.qs2', nthreads=4)
           qs_save(cellchat.1, 'cellchat/cellchat.1.qs2', nthreads=4)
           qs_save(cellchat.2, 'cellchat/cellchat.2.qs2', nthreads=4)
 
-          gl_cellchat <<- cellchat # global変数へ
+          gl_cellchat <<- cellchat # To global variable
           gl_cellchat1 <<- cellchat.1
           gl_cellchat2 <<- cellchat.2
 
-          # pathwayのupdate
+          # Update pathway
           g1_pathway <- cellchat@netP[[1]]$pathways
           g2_pathway <- cellchat@netP[[2]]$pathways
           all_pathway <- unique(c(g1_pathway, g2_pathway))
@@ -23210,7 +23405,7 @@ gl_cellchat2 <<- qread(input$cellchat2$datapath)
 gl_cellchat1 <<- qs_read(input$cellchat1$datapath)
 gl_cellchat2 <<- qs_read(input$cellchat2$datapath) 
 }
-# pathwayのupdate
+# Update pathway
 g1_pathway <- gl_cellchat@netP[[1]]$pathways
 g2_pathway <- gl_cellchat@netP[[2]]$pathways
 all_pathway <- unique(c(g1_pathway, g2_pathway))
@@ -23255,7 +23450,7 @@ cellchat <- gl_cellchat
   all_pathway <- gl_cellchat@netP$pathways} else if ((!is.null(gl_cellchat1)) & (!is.null(gl_cellchat2))) {
   comparison <- TRUE
 
-# pathwayのupdate
+# Update pathway
 g1_pathway <- gl_cellchat@netP[[1]]$pathways
 g2_pathway <- gl_cellchat@netP[[2]]$pathways
 all_pathway <- unique(c(g1_pathway, g2_pathway))
@@ -23337,7 +23532,7 @@ ggsave(paste0('cellchat/bubble/Bubble_',paste(input$cellchatSender, collapse = "
    ggsave(paste0('cellchat/bubble/Bubble_',paste(input$cellchatSender, collapse = "-"),'_to_',paste(input$cellchatReciever, collapse = "-"),'_significantL-R_in_', input$cellchatSignaling, '.pdf'), width = 700/72,  height = 400/72, device = cairo_pdf)
     output$bubble3 <- renderPlot({print(gb2)})
 }
-    } else { #comparisonではないとき
+    } else { # When not comparison
 gb1 <- netVisual_bubble(cellchat, sources.use = match(input$cellchatSender, cell_types),
             targets.use = match(input$cellchatReciever, cell_types), signaling = input$cellchatSignaling, remove.isolate = FALSE, angle.x = 45) + scale_y_discrete(limits=rev)
 output$bubble3 <- renderPlot({print(gb1)})
@@ -23372,7 +23567,7 @@ library(pheatmap)
 
     seurat_object$seurat_clusters <<- seurat_object@meta.data[, input$IdentSCENIC]
 
-# NAチェックと警告
+# NA check and warning
 if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
   showNotification(
     paste("Warning: seurat_clusters contains", sum(is.na(seurat_object$seurat_clusters)), "NA values"),
@@ -23438,8 +23633,8 @@ if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
 
         exprMat_filtered2_seurat_object<-seurat_object_matrix[which(rownames(seurat_object_matrix) %in% genesKept2_seurat_object),]
 
-#遺伝子発現のfiltering stepを追加。多分殆ど通過する。
-# 念の為filtering
+# Add gene expression filtering step. Likely most will pass through
+# Filtering for safety
 gene_keep1 <- apply(exprMat_filtered2_seurat_object, 1, function(y){sum(y>0)}) > (dim(exprMat_filtered2_seurat_object)[2] * 0.01)
 gene_keep2 <- apply(exprMat_filtered2_seurat_object, 1, sum) > (dim(exprMat_filtered2_seurat_object)[2] * 3 * 0.01)
 gene_keep <- gene_keep1 & gene_keep2
@@ -23508,7 +23703,7 @@ observeEvent(input$grnLoomAnalysis, {
         #source('aux_rss.R')
 
 
-    # 正しい順序で再ロード
+    # Reload in correct order
     library(methods)
     library(Matrix)
     library(BiocGenerics)
@@ -23519,10 +23714,10 @@ observeEvent(input$grnLoomAnalysis, {
     library(SCENIC)
     library(SCopeLoomR)
     library(jsonlite)
-        # active identを変更する
+        # Change active ident
     seurat_object$seurat_clusters <<- seurat_object@meta.data[, input$IdentSCENIC]
 
-  # NAチェックと警告
+  # NA check and warning
 if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
   showNotification(
     paste("Warning: seurat_clusters contains", sum(is.na(seurat_object$seurat_clusters)), "NA values"),
@@ -23534,7 +23729,7 @@ if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
     showNotification(paste0(input$IdentSCENIC, " is set to active suerat_object."))
         userId <- session$token
       #  user_dir_pyscenic <<- paste0("./usr_temp/pysc_", userId, gsub(pattern = "[ ]|[:]", replacement = "_", x = paste0("_", Sys.time())))
-      # scenic directoryを使う
+      # Use scenic directory
       user_dir_pyscenic <- 'scenic'
         dir.create(user_dir_pyscenic, showWarnings = FALSE, recursive = TRUE)
 
@@ -23566,35 +23761,35 @@ if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
       print("3----")
       exprMat.seurat_object <- get_dgem(loom.seurat_object)
       
-      # バイナリマトリックスを読み込む（pySCENICで計算済み）
+      # Load binary matrix (computed by pySCENIC)
       print("Reading binary matrix from loom...")
       binary_data <- loom.seurat_object[["col_attrs/RegulonsBinary"]]$read()
-      binary_matrix_loaded <- t(binary_data)  # 転置（loomでは列が細胞）
+      binary_matrix_loaded <- t(binary_data)  # Transpose (columns are cells in loom)
       print(paste("Binary matrix from loom - dimensions:", paste(dim(binary_matrix_loaded), collapse=" x ")))
       
-      # 行名と列名を設定
+      # Set row and column names
       cell_ids <- get_cell_ids(loom.seurat_object)
       rownames(binary_matrix_loaded) <- cell_ids
       colnames(binary_matrix_loaded) <- names(regulons.seurat_object)
       
-      # RSSデータを読み込む（pySCENICで計算済み）
+      # Load RSS data (computed by pySCENIC)
       print("Reading RSS data from loom...")
     #  rss_json <- get_global_attr(loom.seurat_object, "RSS_cellType")
     #  rss.seurat_object.loaded <- as.data.frame(fromJSON(rss_json))
 
-    # RSSデータを読み込む（pySCENICで計算済み）
+    # Load RSS data (computed by pySCENIC)
     print("Reading RSS data from loom...")
     rss_json <- get_global_attr(loom.seurat_object, "RSS_cellType")
 
-    # JSONをリストとして解析（重要：simplifyVector = FALSE）
+    # Parse JSON as list (important: simplifyVector = FALSE)
 
     rss_list <- fromJSON(rss_json, simplifyVector = FALSE)
 
-    # PythonのRSS構造（cell_type -> regulon）をRの期待する構造（regulon -> cell_type）に変換
+    # Convert Python RSS structure (cell_type -> regulon) to R expected structure (regulon -> cell_type)
     cell_types <- names(rss_list)
     regulons <- names(rss_list[[1]])
 
-    # マトリックスを作成して埋める
+    # Create and fill matrix
     rss_matrix <- matrix(NA, nrow = length(regulons), ncol = length(cell_types))
     for (i in seq_along(cell_types)) {
       for (j in seq_along(regulons)) {
@@ -23602,7 +23797,7 @@ if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
       }
     }
 
-    # 行名と列名を設定してデータフレームに変換
+    # Set row and column names and convert to data frame
     rownames(rss_matrix) <- regulons
     colnames(rss_matrix) <- cell_types
     rss.seurat_object.loaded <- as.data.frame(rss_matrix)
@@ -23610,7 +23805,7 @@ if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
 
       print(paste("RSS data from loom - dimensions:", paste(dim(rss.seurat_object.loaded), collapse=" x ")))
       
-      # フィルタリング情報を読み込む
+      # Load filtering information
       print("Reading filtered regulons from loom...")
       filtered_json <- get_global_attr(loom.seurat_object, "FilteredRegulons")
       filtered_regulons_py <- fromJSON(filtered_json)
@@ -23620,7 +23815,7 @@ if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
         add_col_attr(loom=loom.seurat_object, key = "seurat_clusters", value=as.character(seurat_object$seurat_clusters), as.annotation=T)
       })
       
-      # cellInfo作成（seurat_objectのメタデータを使用）
+      # Create cellInfo (use seurat_object metadata)
       cellInfo.seurat_object <- data.frame(
         CellID = cell_ids,
         seurat_clusters = seurat_object$seurat_clusters[match(cell_ids, colnames(seurat_object))],
@@ -23632,16 +23827,16 @@ if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
       
       session$sendCustomMessage("handler_startLoader", c("loom_analysis_loader", 30))
       
-      # 元のコードに忠実に、AUCell関連の処理を行う（ただしpySCENICのデータを使用）
+      # Follow original code for AUCell processing (using pySCENIC data)
       cells_AUC.seurat_object <- regulonsAUC.seurat_object
       
-      # geneSetsの準備（元のコードと同じ）
+      # Prepare geneSets (same as original code)
       geneSets.seurat_object <- regulons.seurat_object
       names(geneSets.seurat_object) <- paste0(names(geneSets.seurat_object)," ",lengths(geneSets.seurat_object),sep="")
       geneSets.seurat_object <- geneSets.seurat_object[unlist(lapply(geneSets.seurat_object, function(x) length(x) > 10))]
       
       print("6----")
-      # geneSets.dfの作成（元のコードと同じ）
+      # Create geneSets.df (same as original code)
       geneSets.df <- data.frame(
         TF = "TF",
         gene_set = "gene_set",
@@ -23665,26 +23860,26 @@ if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
 
         print("7----")
       
-      # AUCデータをファイルに保存（後の可視化用）
+      # Save AUC data to file (for later visualization)
       auc_data <- getAUC(cells_AUC.seurat_object)
       write.table(auc_data, paste0(user_dir_pyscenic, "/AUC_per_cell.txt"), quote=F, sep="\t", row.names=T, col.names=NA)
       
       session$sendCustomMessage("handler_startLoader", c("loom_analysis_loader", 50))
       
-      # バイナリマトリックスからの割り当てを作成
+      # Create assignment from binary matrix
       print("Using binary matrix from loom...")
       cellsAssigned.seurat_object <- apply(binary_matrix_loaded, 2, function(x) {
         names(which(x == 1))
       })
       names(cellsAssigned.seurat_object) <- colnames(binary_matrix_loaded)
       
-      # regulonsCellsを作成
+      # Create regulonsCells
       regulonsCells.seurat_object <- cellsAssigned.seurat_object
       
-      # フィルタリング（元のコードと同じ）
+      # Filtering (same as original code)
       regulonsCells.seurat_object.filtered <- regulonsCells.seurat_object[unlist(lapply(regulonsCells.seurat_object, function(x) length(x) > 10))]
       
-      # assignmentTableとassignmentMatの作成
+      # Create assignmentTable and assignmentMat
       assignmentTable.seurat_object <- reshape2::melt(cellsAssigned.seurat_object, value.name="cell")
       colnames(assignmentTable.seurat_object)[2] <- "geneSet"
       assignmentMat.seurat_object <- table(assignmentTable.seurat_object[,"geneSet"], assignmentTable.seurat_object[,"cell"])
@@ -23696,106 +23891,106 @@ if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
       aucMatrix.seurat_object <- t(assignmentMat.seurat_object)
       aucMatrix.seurat_object <- apply(aucMatrix.seurat_object, 2, as.numeric)
       
-      # RSSの処理：loomファイルから読み込んだものを使用
+      # RSS processing: use data loaded from loom file
       print("Using RSS from loom file...")
       rss.seurat_object <- rss.seurat_object.loaded
 
       print("8----")
 
-      # 0. suffix付きregulon名のマッピングを最初に作成
-      # まず、フィルタリング前の全regulonsを使用してマッピングを作成
-      regulons_all <- regulons.seurat_object  # フィルタリング前のregulon
+      # 0. Create mapping of regulon names with suffix first
+      # First create mapping using all regulons before filtering
+      regulons_all <- regulons.seurat_object  # Regulons before filtering
       names(regulons_all) <- paste0(names(regulons_all), " ", lengths(regulons_all), sep="")
 
-      # AUC行名（suffix無し）から全regulons名（suffix付き）へのマッピング
+      # Mapping from AUC row names (no suffix) to all regulon names (with suffix)
       auc_names <- rownames(cells_AUC.seurat_object)
       regulons_all_names <- names(regulons_all)
 
-      # suffixなしの名前を抽出してマッピング
+      # Extract names without suffix and create mapping
       auc_base_names <- auc_names
       regulons_base_names <- gsub(" [0-9]+$", "", regulons_all_names)
 
-      # マッピングテーブルを作成
+      # Create mapping table
       name_mapping <- data.frame(
         auc_name = auc_names,
         suffix_name = regulons_all_names[match(auc_base_names, regulons_base_names)],
         stringsAsFactors = FALSE
       )
 
-      # NAチェックとデバッグ情報
+      # NA check and debug information
       na_count <- sum(is.na(name_mapping$suffix_name))
       if(na_count > 0) {
         print(paste("Warning:", na_count, "regulons could not be mapped to suffix names"))
         print("Unmapped regulons:")
         print(name_mapping$auc_name[is.na(name_mapping$suffix_name)])
-        # NAの場合はオリジナル名に遺伝子数0を付ける
+        # If NA, append gene count 0 to original name
         name_mapping$suffix_name[is.na(name_mapping$suffix_name)] <- 
           paste0(name_mapping$auc_name[is.na(name_mapping$suffix_name)], " 0")
       }
 
-      # 1. pySCENICのRSSをそのまま使用（行名をsuffix付きに変更）
+      # 1. Use pySCENIC RSS as is (change row names to have suffix)
       rss.seurat_object.loaded.original <- rss.seurat_object.loaded
 
-      # RSS行名もsuffix付きに変更
+      # Change RSS row names to have suffix
       rss_rownames_original <- rownames(rss.seurat_object.loaded.original)
       rss_rownames_suffix <- name_mapping$suffix_name[match(rss_rownames_original, name_mapping$auc_name)]
 
-      # NAチェック（念のため）
+      # NA check (for safety)
       if(any(is.na(rss_rownames_suffix))) {
         rss_rownames_suffix[is.na(rss_rownames_suffix)] <- rss_rownames_original[is.na(rss_rownames_suffix)]
       }
 
-      # 全regulonのRSS（unfiltered）
+      # RSS for all regulons (unfiltered)
       rss.seurat_object.unfiltered <- rss.seurat_object.loaded.original
       rownames(rss.seurat_object.unfiltered) <- rss_rownames_suffix
 
-      # unfilteredとして保存（全regulon）
+      # Save as unfiltered (all regulons)
       write.table(rss.seurat_object.unfiltered, 
                   paste0(user_dir_pyscenic, "/rss_regulon_by_cell_type_FULL_TABLE_unfiltered.txt"), 
                   sep = "\t", quote = F, col.names=NA)
 
-      # フィルタリング済みのRSSを作成
+      # Create filtered RSS
       rss.seurat_object <- rss.seurat_object.unfiltered[
         which(gsub(" [0-9]+$", "", rownames(rss.seurat_object.unfiltered)) %in% filtered_regulons_py),
       ]
 
-      # filteredとして保存（10細胞以上で活性なregulonのみ）
+      # Save as filtered (only regulons active in 10+ cells)
       write.table(rss.seurat_object, 
                   paste0(user_dir_pyscenic, "/rss_regulon_by_cell_type_FULL_TABLE_filtered.txt"), 
                   sep = "\t", quote = F, col.names=NA)
 
-      # 2. pySCENICのフィルタリング済みregulonを使用
-      # （filtered_regulons_pyには既に10細胞以上で活性なregulonのみが含まれている）
+      # 2. Use pySCENIC filtered regulons
+      # (filtered_regulons_py already contains only regulons active in 10+ cells)
       print(paste("Using pySCENIC filtered regulons:", length(filtered_regulons_py)))
 
-      # デバッグ: 次元確認
+      # Debug: check dimensions
       print(paste("rss.seurat_object.unfiltered dimensions:", paste(dim(rss.seurat_object.unfiltered), collapse=" x ")))
       print(paste("rss.seurat_object (filtered) dimensions:", paste(dim(rss.seurat_object), collapse=" x ")))
 
-      # 3. AUCマトリックスの準備（unfilteredとfiltered両方）
-      # 3.1 全regulon（unfiltered）
+      # 3. Prepare AUC matrix (both unfiltered and filtered)
+      # 3.1 All regulons (unfiltered)
       cells_AUC.seurat_object.unfiltered <- cells_AUC.seurat_object
-      # 行名をsuffix付きに変更
+      # Change row names to have suffix
       rownames(cells_AUC.seurat_object.unfiltered) <- name_mapping$suffix_name[
         match(rownames(cells_AUC.seurat_object.unfiltered), name_mapping$auc_name)
       ]
 
-      # 3.2 フィルタリング済み（filtered）
-      # filtered_regulons_pyはsuffixなしなので、元のAUC行名と直接比較
+      # 3.2 Filtered
+      # filtered_regulons_py has no suffix so compare directly with original AUC row names
       filtered_indices <- which(rownames(cells_AUC.seurat_object) %in% filtered_regulons_py)
 
       cells_AUC.seurat_object.filtered <- cells_AUC.seurat_object[filtered_indices,]
 
-      # 行名をsuffix付きに変更
+      # Change row names to have suffix
       rownames(cells_AUC.seurat_object.filtered) <- name_mapping$suffix_name[
         match(rownames(cells_AUC.seurat_object.filtered), name_mapping$auc_name)
       ]
 
-      # デバッグ: 次元確認
+      # Debug: check dimensions
       print(paste("cells_AUC.seurat_object.unfiltered dimensions:", paste(dim(cells_AUC.seurat_object.unfiltered), collapse=" x ")))
       print(paste("cells_AUC.seurat_object.filtered dimensions:", paste(dim(cells_AUC.seurat_object.filtered), collapse=" x ")))
 
-      # 4. 細胞タイプごとのregulon活性を計算（両方）
+      # 4. Calculate regulon activity per cell type (both)
       # 4.1 Unfiltered
       regulonActivity_byCellType.unfiltered <- sapply(
         split(rownames(cellInfo.seurat_object), cellInfo.seurat_object$seurat_clusters),
@@ -23808,43 +24003,43 @@ if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
         function(cells) rowMeans(getAUC(cells_AUC.seurat_object.filtered)[,cells])
       )
 
-      # 5. スケール化（両方）
+      # 5. Scale (both)
       # 5.1 Unfiltered
       regulonActivity_byCellType_Scaled.unfiltered <- t(scale(
         t(regulonActivity_byCellType.unfiltered), center = T, scale=T
       ))
 
-      # 5.2 Filtered（元のコードのメイン出力）
+      # 5.2 Filtered (main output from original code)
       regulonActivity_byCellType_Scaled <- t(scale(
         t(regulonActivity_byCellType.filtered), center = T, scale=T
       ))
 
-      # デバッグ: 次元確認
+      # Debug: check dimensions
       print(paste("regulonActivity_byCellType_Scaled.unfiltered dimensions:", paste(dim(regulonActivity_byCellType_Scaled.unfiltered), collapse=" x ")))
       print(paste("regulonActivity_byCellType_Scaled dimensions:", paste(dim(regulonActivity_byCellType_Scaled), collapse=" x ")))
 
-      # 6. 結果の保存
-      # 6.1 Unfiltered（全regulon）
+      # 6. Save results
+      # 6.1 Unfiltered (all regulons)
       write.table(regulonActivity_byCellType_Scaled.unfiltered, 
                   paste0(user_dir_pyscenic, "/scaled_regulon_activity_by_cell_type_FULL_TABLE_unfiltered.txt"), 
                   sep = "\t", quote = F, col.names = NA)
 
-      # 6.2 Filtered（10細胞以上で活性なregulonのみ）
+      # 6.2 Filtered (only regulons active in 10+ cells)
       write.table(regulonActivity_byCellType_Scaled, 
                   paste0(user_dir_pyscenic, "/scaled_regulon_activity_by_cell_type_FULL_TABLE_filtered.txt"), 
                   sep = "\t", quote = F, col.names = NA)
 
-      # 7. geneSetsから既にフィルタリング済みのものを抽出
-      # filtered_regulons_pyはsuffixなしなので、ベース名でマッチング
+      # 7. Extract already filtered items from geneSets
+      # filtered_regulons_py has no suffix so match by base name
       geneSets.filtered <- geneSets.seurat_object[
         which(gsub(" [0-9]+$", "", names(geneSets.seurat_object)) %in% filtered_regulons_py)
       ]
 
-      # 8. フィルタリング済みgeneSetsをテキストファイルとして保存
+      # 8. Save filtered geneSets as text file
       geneSets.filtered.xls <- data.frame(TF = character(), gene_set = character(), stringsAsFactors = FALSE)
       for(i in 1:length(geneSets.filtered)){
         temp <- as.data.frame(geneSets.filtered[i])
-        TF_name <- names(geneSets.filtered[i])  # suffix付きの名前を保持
+        TF_name <- names(geneSets.filtered[i])  # Keep names with suffix
         genes <- paste(temp[[1]], collapse=",")
         geneSets.filtered.xls <- rbind(geneSets.filtered.xls, 
                                        data.frame(TF = TF_name, gene_set = genes, stringsAsFactors = FALSE))
@@ -23853,20 +24048,20 @@ if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
                   paste0(user_dir_pyscenic, "/regulons.seurat_object.filtered_by_pySCENIC.txt"),
                   col.names=T, row.names=F, sep="\t", quote=F)
 
-      # 9. RSS上位regulonの抽出（可視化用）
-      # 各細胞タイプでトップNのregulonを取得（suffix付き名前で）
-      # フィルタリング済みRSSを使用
-      top_n <- 20  # 各細胞タイプのトップ20
+      # 9. Extract top RSS regulons (for visualization)
+      # Get top N regulons for each cell type (with suffix names)
+      # Use filtered RSS
+      top_n <- 20  # Top 20 for each cell type
       top_regulons_per_celltype <- apply(rss.seurat_object, 2, function(x) {
         names(sort(x, decreasing=TRUE)[1:min(top_n, length(x))])
       })
 
-      # ユニークなトップregulonのリスト（suffix付き）
+      # List of unique top regulons (with suffix)
       top_regulons_unique <- unique(as.vector(top_regulons_per_celltype))
       print(paste("Unique top regulons across all cell types:", length(top_regulons_unique)))
 
-      # 10. トップregulonのみのアクティビティマトリックス（ヒートマップ用）
-      # regulonActivity_byCellType_Scaledの行名は既にsuffix付き
+      # 10. Activity matrix for top regulons only (for heatmap)
+      # Row names in regulonActivity_byCellType_Scaled already have suffix
       regulonActivity_byCellType_top <- regulonActivity_byCellType_Scaled[
         rownames(regulonActivity_byCellType_Scaled) %in% top_regulons_unique,
       ]
@@ -23874,22 +24069,22 @@ if(sum(is.na(seurat_object$seurat_clusters)) > 0) {
                   paste0(user_dir_pyscenic, "/scaled_regulon_activity_top_regulons.txt"), 
                   sep = "\t", quote = F, col.names = NA)
 
-      # 11. サマリー情報の出力
+      # 11. Output summary information
       print(paste("Total regulons from pySCENIC:", nrow(cells_AUC.seurat_object)))
       print(paste("Filtered regulons (>10 cells active):", length(filtered_regulons_py)))
       print(paste("Difference:", nrow(cells_AUC.seurat_object) - length(filtered_regulons_py), "regulons were filtered out"))
       print(paste("Percentage retained:", round(length(filtered_regulons_py)/nrow(cells_AUC.seurat_object)*100, 1), "%"))
 
-      # 12. 後の可視化用に主要な結果をグローバル変数として保存
-      # filteredバージョンをメインとして使用
-      cells_AUC.seurat_object.ordered.filtered <<- cells_AUC.seurat_object.filtered  # suffix付き
-      regulonActivity_byCellType_Scaled.seurat_object <<- regulonActivity_byCellType_Scaled  # suffix付き
-      rss.seurat_object <<- rss.seurat_object  # suffix付き（フィルタリング済み）
+      # 12. Save main results as global variables for later visualization
+      # Use filtered version as main
+      cells_AUC.seurat_object.ordered.filtered <<- cells_AUC.seurat_object.filtered  # With suffix
+      regulonActivity_byCellType_Scaled.seurat_object <<- regulonActivity_byCellType_Scaled  # With suffix
+      rss.seurat_object <<- rss.seurat_object  # With suffix (filtered)
 
-      # UI通知用
+      # For UI notification
       showNotification(paste("Total regulons from pySCENIC:", nrow(cells_AUC.seurat_object), "  Filtered regulons (>10 cells active):", length(filtered_regulons_py)))
 
-      # 13. UI更新
+      # 13. Update UI
       updateSliderInput(session, "grnTopRegulonsRNA", max = nrow(rss.seurat_object))
 
       print("Simplified analysis completed using pySCENIC filtering!")
@@ -24106,27 +24301,27 @@ observeEvent(input$Pyscenic1st, {
 
 showModal(modalDialog(div('Analysis in Progress. This operation may take hours, please wait...', style='color:#ffffff; background-color:#222d32;'), footer = NULL, style = 'font-size:20px; text-align:center;position:absolute;'))
 
-# try(detach("package:reticulate", unload=TRUE),  silent = TRUE) # reticulateをはずす
+# try(detach("package:reticulate", unload=TRUE),  silent = TRUE) # Detach reticulate
 
 unlink("scenic", recursive = T)
 unlink("temp", recursive = T)
 dir.create("scenic")
 dir.create("temp")
 if (input$grnGenomeBuild == "mm10"){
-f_tfs <- "/path/to/home/Programs/SCENIC/mm10/allTFs_mm.txt"
-f_db_names <- '/path/to/home/Programs/SCENIC/mm10/mm10_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather /path/to/home/Programs/SCENIC/mm10/mm10_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather /path/to/home/Programs/SCENIC/mm10/mm10_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather /path/to/home/Programs/SCENIC/mm10/mm10_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather'
-f_motif_path <-  "/path/to/home/Programs/SCENIC/mm10/motifs-v10nr_clust-nr.mgi-m0.001-o0.0.tbl"
+f_tfs <- "SCENIC_DB_PATH/mm10/allTFs_mm.txt"
+f_db_names <- 'SCENIC_DB_PATH/mm10/mm10_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather SCENIC_DB_PATH/mm10/mm10_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather SCENIC_DB_PATH/mm10/mm10_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather SCENIC_DB_PATH/mm10/mm10_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather'
+f_motif_path <-  "SCENIC_DB_PATH/mm10/motifs-v10nr_clust-nr.mgi-m0.001-o0.0.tbl"
 
 } else {
 
-f_tfs <- "/path/to/home/Programs/SCENIC/hg38/allTFs_hg38.txt"
-f_db_names <- '/path/to/home/Programs/SCENIC/hg38/hg38_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather /path/to/home/Programs/SCENIC/hg38/hg38_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather /path/to/home/Programs/SCENIC/hg38/hg38_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather /path/to/home/Programs/SCENIC/hg38/hg38_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather'
-f_motif_path <-  "/path/to/home/Programs/SCENIC/hg38/motifs-v10nr_clust-nr.hgnc-m0.001-o0.0.tbl"
+f_tfs <- "SCENIC_DB_PATH/hg38/allTFs_hg38.txt"
+f_db_names <- 'SCENIC_DB_PATH/hg38/hg38_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather SCENIC_DB_PATH/hg38/hg38_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather SCENIC_DB_PATH/hg38/hg38_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather SCENIC_DB_PATH/hg38/hg38_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather'
+f_motif_path <-  "SCENIC_DB_PATH/hg38/motifs-v10nr_clust-nr.hgnc-m0.001-o0.0.tbl"
 }
 #f_tfs <- "/SCENIC/mm10/allTFs_mm.txt"
 #f_db_names <- '/SCENIC/mm10/mm10_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather /SCENIC/mm10/mm10_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather /SCENIC/mm10/mm10_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather /SCENIC/mm10/mm10_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather'
 #f_motif_path <-  "/SCENIC/mm10/motifs-v10nr_clust-nr.mgi-m0.001-o0.0.tbl"
-#run_arboreto <- 'arboreto_with_multiprocessing.py temp/expr.tsv /path/to/home/Programs/SCENIC/mm10/allTFs_mm.txt --method grnboost2 --output temp/adj.tsv --num_workers 30 --seed 777'
+#run_arboreto <- 'arboreto_with_multiprocessing.py temp/expr.tsv SCENIC_DB_PATH/mm10/allTFs_mm.txt --method grnboost2 --output temp/adj.tsv --num_workers 30 --seed 777'
 #print(run_arboreto)
 
 withProgress(message = 'This may take hours.', value = 0, {
@@ -24136,64 +24331,64 @@ print('start grc')
 print(Sys.time())
 #system(run_arboreto)
 # docker arboreto
-#system('docker run --rm  -v ./:/data -v /path/to/home/Programs/SCENIC:/SCENIC aertslab/pyscenic:0.12.1  arboreto_with_multiprocessing.py /data/temp/expr.tsv /SCENIC/mm10/allTFs_mm.txt --method grnboost2 --output /data/temp/adj.tsv --num_workers 32 --seed 777')
+#system('docker run --rm  -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1  arboreto_with_multiprocessing.py /data/temp/expr.tsv /SCENIC/mm10/allTFs_mm.txt --method grnboost2 --output /data/temp/adj.tsv --num_workers 32 --seed 777')
 # docker pyscenic grn
 
 #if (input$grnGenomeBuild == "mm10"){
-#system('docker run --rm --shm-size="32g" -v ./:/data -v /path/to/home/Programs/SCENIC:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers 60 -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/mm10/allTFs_mm.txt')
+#system('docker run --rm --shm-size="32g" -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers 60 -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/mm10/allTFs_mm.txt')
 #} else {
-#system('docker run --rm --shm-size="32g" -v ./:/data -v /path/to/home/Programs/SCENIC:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers 60 -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/hg38/allTFs_hg38.txt')
+#system('docker run --rm --shm-size="32g" -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers 60 -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/hg38/allTFs_hg38.txt')
 #}
 
-# ★★★ 動的ワーカー数設定を追加 ★★★
+# *** Add dynamic worker count setting ***
 total_cores <- parallel::detectCores()
 
-# 正しいshm-size設定
+# Correct shm-size setting
 if (total_cores >= 128) {
   workers <- 64
-  shm_size <- "32g"    # 必ず "g" を付ける
+  shm_size <- "32g"    # Always append "g"
 } else if (total_cores >= 64) {
   workers <- 40
-  shm_size <- "32g"    # 必ず "g" を付ける
+  shm_size <- "32g"    # Always append "g"
 } else if (total_cores >= 32) {
   workers <- 30
-  shm_size <- "32g"    # 必ず "g" を付ける
+  shm_size <- "32g"    # Always append "g"
 }
 
 print(paste("Using", workers, "workers and shm-size:", shm_size))
 
 
-# SCENIC grn実行
+# Run SCENIC grn
 if (input$grnGenomeBuild == "mm10"){
- print(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v /path/to/home/Programs/SCENIC:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/mm10/allTFs_mm.txt'))
-  system(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v /path/to/home/Programs/SCENIC:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/mm10/allTFs_mm.txt'))
+ print(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/mm10/allTFs_mm.txt'))
+  system(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/mm10/allTFs_mm.txt'))
 } else {
-  system(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v /path/to/home/Programs/SCENIC:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/hg38/allTFs_hg38.txt'))
+  system(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/hg38/allTFs_hg38.txt'))
 }
 
 print(Sys.time())
 print('finished grc')
 
 incProgress(0.3)
-# add_corステップを追加
-#system('docker run --rm -v ./:/data -v /path/to/home/Programs/SCENIC:/SCENIC aertslab/pyscenic:0.12.1 pyscenic add_cor --expression_mtx_fname /data/temp/expr.tsv /data/temp/adj.tsv /data/temp/adj_cor.tsv')
+# Add add_cor step
+#system('docker run --rm -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic add_cor --expression_mtx_fname /data/temp/expr.tsv /data/temp/adj.tsv /data/temp/adj_cor.tsv')
 #print(Sys.time())
 #print('finished adding correlations')
 
 incProgress(0.1)
 showNotification("The longest part is done.")
-#adj.tsvを保存
+# Save adj.tsv
 #file.copy("temp/adj_cor.tsv", "scenic/adjacencies.tsv",overwrite = TRUE)
 file.copy("temp/adj.tsv", "scenic/adjacencies.tsv",overwrite = TRUE)
 
 #run_pyscenic <- paste0("pyscenic ctx temp/adj.tsv ", f_db_names, " --annotations_fname ", f_motif_path, " --expression_mtx_fname temp/expr.tsv --output scenic/reg.csv --mask_dropouts --num_workers 64")
 
-# ctxステップも同じワーカー数で統一
+# Unify ctx step with same worker count
 run_pyscenic <- paste0("pyscenic ctx temp/adj.tsv ", f_db_names, 
                       " --annotations_fname ", f_motif_path, 
                       " --expression_mtx_fname temp/expr.tsv --output scenic/reg.csv --mask_dropouts --num_workers ", workers)
 
-#run_pyscenic <- paste0("docker run --rm -v ./:/data -v /path/to/home/Programs/SCENIC:/SCENIC aertslab/pyscenic:0.12.1 pyscenic ctx /data/temp/adj.tsv ", f_db_names, " --annotations_fname ", f_motif_path,  " --expression_mtx_fname /data/temp/expr.tsv --output /data/scenic/reg.csv --mask_dropouts --num_workers 32")
+#run_pyscenic <- paste0("docker run --rm -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic ctx /data/temp/adj.tsv ", f_db_names, " --annotations_fname ", f_motif_path,  " --expression_mtx_fname /data/temp/expr.tsv --output /data/scenic/reg.csv --mask_dropouts --num_workers 32")
 system(run_pyscenic)
 print(Sys.time())
 print('finished ctx')
@@ -24202,9 +24397,9 @@ incProgress(0.15)
 #system(run_aucell)
 incProgress(0.15)
 print("1....")
-system('/path/to/home/.local/share/r-miniconda/envs/r-scvi/bin/python /path/to/home/Programs/scripts/make_loom.py')
+system('python scenic/make_loom.py')
 print("2....")
-system('/path/to/home/.local/share/r-miniconda/envs/r-scvi/bin/python /path/to/home/Programs/scripts/binarize.py')
+system('python scenic/binarize.py')
 print("3....")
 write.table(seurat_object@meta.data, 'temp/meta.tsv', sep='\t', col.names=NA, quote = FALSE)
 incProgress(0.1)
@@ -24229,7 +24424,7 @@ seurat_object[[input$SCENICName]]$counts <<- seurat_object[[input$SCENICName]]$d
 seurat_object[[paste0(input$SCENICName, '_binary')]]$counts <<- seurat_object[[paste0(input$SCENICName, '_binary')]]$data
 
 library(pheatmap)
-# デバッグ情報を出力する関数
+# Function to output debug information
 print_debug_info <- function(data, label) {
   print(paste("Debug info for:", label))
   print(paste("Dimensions:", paste(dim(data), collapse = "x")))
@@ -24239,7 +24434,7 @@ print_debug_info <- function(data, label) {
   print(summary(data))
 }
 
-# Z-scoreの計算
+# Calculate Z-score
 regulonsAUC <- seurat_object[[input$SCENICName]]$data
 cellInfo <- seurat_object@meta.data
 
@@ -24261,24 +24456,24 @@ df_results <- df_scores %>%
 
 #print_debug_info(df_results, "df_results")
 
-# Z-score >= 3.0 のregulon表示
+# Display regulons with Z-score >= 3.0
 top_regulons <- df_results %>%
   filter(Z >= 3.0) %>%
   arrange(desc(Z)) %>%
-  head(20)  # 上位20個を表示
+  head(20)  # Display top 20
 
 print("Top regulons with Z-score >= 3.0:")
 print(top_regulons)
 
-# 結果が空の場合の処理
+# Handle empty results
 if (nrow(top_regulons) == 0) {
   print("No regulons with Z-score >= 3.0 found. Adjusting threshold...")
-  # Z-scoreの最大値を表示
+  # Display maximum Z-score
   max_z <- max(df_results$Z, na.rm = TRUE)
   print(paste("Maximum Z-score:", max_z))
   
-  # 閾値を調整して再度フィルタリング
-  adjusted_threshold <- max(0, max_z - 1)  # 最大Z-scoreより1小さい値か0のどちらか大きい方
+  # Adjust threshold and refilter
+  adjusted_threshold <- max(0, max_z - 1)  # Larger of (max Z-score - 1) or 0
   top_regulons <- df_results %>%
     filter(Z >= adjusted_threshold) %>%
     arrange(desc(Z)) %>%
@@ -24289,18 +24484,18 @@ if (nrow(top_regulons) == 0) {
   print(top_regulons)
 }
 
-# ヒートマップの作成
+# Create heatmap
 if (nrow(top_regulons) > 0) {
   df_heatmap <- df_results %>%
     filter(regulon %in% top_regulons$regulon) %>%
     pivot_wider(names_from = regulon, values_from = Z) %>%
     column_to_rownames("cell_type")
 
-  # ヒートマップの描画
+  # Draw heatmap
   tryCatch({
 
     pheatmap(df_heatmap,
-             color = colorRampPalette(c("white", "yellow", "green", "blue"))(100),  # YlGnBu に近い色
+             color = colorRampPalette(c("white", "yellow", "green", "blue"))(100),  # Color similar to YlGnBu
              cluster_rows = FALSE,
              cluster_cols = FALSE,
              angle_col = 45,
@@ -24323,7 +24518,7 @@ if (nrow(top_regulons) > 0) {
     showNotification(paste("Error in generating heatmap:", e))
   })
 
-  # 結果の保存
+  # Save results
   write.csv(df_results, "scenic/regulon_zscore_results.csv", row.names = FALSE)
   print("Z-score results saved to CSV.")
 } else {
@@ -24348,7 +24543,7 @@ updateUtilitiesAssays()
     }, finally = { # with or without error
         removeModal()
     }
-    )}) # SCENIC 終わり
+    )}) # End SCENIC
 
 
 # SCENIC for metacell--------------------------------------
@@ -24372,47 +24567,47 @@ print(Sys.time())
 
 
 if (input$grnGenomeBuild == "mm10"){
-f_tfs <- "/path/to/home/Programs/SCENIC/mm10/allTFs_mm.txt"
-f_db_names <- '/path/to/home/Programs/SCENIC/mm10/mm10_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather /path/to/home/Programs/SCENIC/mm10/mm10_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather /path/to/home/Programs/SCENIC/mm10/mm10_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather /path/to/home/Programs/SCENIC/mm10/mm10_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather'
-f_motif_path <-  "/path/to/home/Programs/SCENIC/mm10/motifs-v10nr_clust-nr.mgi-m0.001-o0.0.tbl"
+f_tfs <- "SCENIC_DB_PATH/mm10/allTFs_mm.txt"
+f_db_names <- 'SCENIC_DB_PATH/mm10/mm10_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather SCENIC_DB_PATH/mm10/mm10_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather SCENIC_DB_PATH/mm10/mm10_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather SCENIC_DB_PATH/mm10/mm10_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather'
+f_motif_path <-  "SCENIC_DB_PATH/mm10/motifs-v10nr_clust-nr.mgi-m0.001-o0.0.tbl"
 
 } else {
 
-f_tfs <- "/path/to/home/Programs/SCENIC/hg38/allTFs_hg38.txt"
-f_db_names <- '/path/to/home/Programs/SCENIC/hg38/hg38_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather /path/to/home/Programs/SCENIC/hg38/hg38_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather /path/to/home/Programs/SCENIC/hg38/hg38_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather /path/to/home/Programs/SCENIC/hg38/hg38_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather'
-f_motif_path <-  "/path/to/home/Programs/SCENIC/hg38/motifs-v10nr_clust-nr.hgnc-m0.001-o0.0.tbl"
+f_tfs <- "SCENIC_DB_PATH/hg38/allTFs_hg38.txt"
+f_db_names <- 'SCENIC_DB_PATH/hg38/hg38_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather SCENIC_DB_PATH/hg38/hg38_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather SCENIC_DB_PATH/hg38/hg38_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather SCENIC_DB_PATH/hg38/hg38_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather'
+f_motif_path <-  "SCENIC_DB_PATH/hg38/motifs-v10nr_clust-nr.hgnc-m0.001-o0.0.tbl"
 }
 
-# ★★★ 動的ワーカー数設定を追加 ★★★
+# *** Add dynamic worker count setting ***
 total_cores <- parallel::detectCores()
 
-# 正しいshm-size設定
+# Correct shm-size setting
 if (total_cores >= 128) {
   workers <- 64
-  shm_size <- "32g"    # 必ず "g" を付ける
+  shm_size <- "32g"    # Always append "g"
 } else if (total_cores >= 64) {
   workers <- 40
-  shm_size <- "32g"    # 必ず "g" を付ける
+  shm_size <- "32g"    # Always append "g"
 } else if (total_cores >= 32) {
   workers <- 30
-  shm_size <- "32g"    # 必ず "g" を付ける
+  shm_size <- "32g"    # Always append "g"
 }
 
 print(paste("Using", workers, "workers and shm-size:", shm_size))
 
 
-# SCENIC grn実行
+# Run SCENIC grn
 if (input$grnGenomeBuild == "mm10"){
- print(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v /path/to/home/Programs/SCENIC:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/mm10/allTFs_mm.txt'))
-  system(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v /path/to/home/Programs/SCENIC:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/mm10/allTFs_mm.txt'))
+ print(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/mm10/allTFs_mm.txt'))
+  system(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/mm10/allTFs_mm.txt'))
 } else {
-  system(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v /path/to/home/Programs/SCENIC:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/hg38/allTFs_hg38.txt'))
+  system(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/hg38/allTFs_hg38.txt'))
 }
 
 #if (input$grnGenomeBuild == "mm10"){
-#system('docker run --rm --shm-size="32g" -v ./:/data -v /path/to/home/Programs/SCENIC:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers 60 -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/mm10/allTFs_mm.txt')
+#system('docker run --rm --shm-size="32g" -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers 60 -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/mm10/allTFs_mm.txt')
 #} else {
-#system('docker run --rm --shm-size="32g" -v ./:/data -v /path/to/home/Programs/SCENIC:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers 60 -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/hg38/allTFs_hg38.txt')
+#system('docker run --rm --shm-size="32g" -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers 60 -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/hg38/allTFs_hg38.txt')
 #}
 
 print(Sys.time())
@@ -24420,7 +24615,7 @@ print(Sys.time())
 incProgress(0.4)
 showNotification("The longest part is done.")
 
-# ctxステップも同じワーカー数で統一
+# Unify ctx step with same worker count
 run_pyscenic <- paste0("pyscenic ctx temp/adj.tsv ", f_db_names, 
                       " --annotations_fname ", f_motif_path, 
                       " --expression_mtx_fname temp/expr.tsv --output scenic/reg.csv --mask_dropouts --num_workers ", workers)
@@ -24440,7 +24635,7 @@ showNotification("Please donwload scenic results.")
     }, finally = { # with or without error
         removeModal()
     }
-    )}) # SCENIC 終わり
+    )}) # End SCENIC
 
 
 # SCENIC for metacell 2nd--------------------------------------
@@ -24451,7 +24646,7 @@ observeEvent(input$uploadregcsvConfirm, {
 
 showModal(modalDialog(div('Analysis in Progress. This operation may take a long time, please wait...', style='color:#ffffff; background-color:#222d32;'), footer = NULL, style = 'font-size:20px; text-align:center;position:absolute;'))
 
-# try(detach("package:reticulate", unload=TRUE),  silent = TRUE) # reticulateをはずす
+# try(detach("package:reticulate", unload=TRUE),  silent = TRUE) # Detach reticulate
 
 unlink("scenic", recursive = T)
 unlink("temp", recursive = T)
@@ -24460,21 +24655,21 @@ dir.create("temp")
 
 if (!is.null(input$uploadregcsv)){
 text_content <- readLines(input$uploadregcsv$datapath)
-# ファイルを保存する
+# Save file
 output_file <- "reg2.csv"
 writeLines(text_content, 'scenic/reg.csv')
 } else (return())
 
 if (input$grnGenomeBuild == "mm10"){
-f_tfs <- "/path/to/home/Programs/SCENIC/mm10/allTFs_mm.txt"
-f_db_names <- '/path/to/home/Programs/SCENIC/mm10/mm10_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather /path/to/home/Programs/SCENIC/mm10/mm10_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather /path/to/home/Programs/SCENIC/mm10/mm10_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather /path/to/home/Programs/SCENIC/mm10/mm10_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather'
-f_motif_path <-  "/path/to/home/Programs/SCENIC/mm10/motifs-v10nr_clust-nr.mgi-m0.001-o0.0.tbl"
+f_tfs <- "SCENIC_DB_PATH/mm10/allTFs_mm.txt"
+f_db_names <- 'SCENIC_DB_PATH/mm10/mm10_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather SCENIC_DB_PATH/mm10/mm10_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather SCENIC_DB_PATH/mm10/mm10_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather SCENIC_DB_PATH/mm10/mm10_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather'
+f_motif_path <-  "SCENIC_DB_PATH/mm10/motifs-v10nr_clust-nr.mgi-m0.001-o0.0.tbl"
 
 } else {
 
-f_tfs <- "/path/to/home/Programs/SCENIC/hg38/allTFs_hg38.txt"
-f_db_names <- '/path/to/home/Programs/SCENIC/hg38/hg38_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather /path/to/home/Programs/SCENIC/hg38/hg38_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather /path/to/home/Programs/SCENIC/hg38/hg38_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather /path/to/home/Programs/SCENIC/hg38/hg38_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather'
-f_motif_path <-  "/path/to/home/Programs/SCENIC/hg38/motifs-v10nr_clust-nr.hgnc-m0.001-o0.0.tbl"
+f_tfs <- "SCENIC_DB_PATH/hg38/allTFs_hg38.txt"
+f_db_names <- 'SCENIC_DB_PATH/hg38/hg38_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather SCENIC_DB_PATH/hg38/hg38_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather SCENIC_DB_PATH/hg38/hg38_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather SCENIC_DB_PATH/hg38/hg38_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather'
+f_motif_path <-  "SCENIC_DB_PATH/hg38/motifs-v10nr_clust-nr.hgnc-m0.001-o0.0.tbl"
 }
 
 withProgress(message = 'This may take hours.', value = 0, {
@@ -24482,9 +24677,9 @@ write.table(t(as.matrix(seurat_object[[DefaultAssay(seurat_object)]]$data)), 'te
 incProgress(0.1)
 print('start grc')
 print("1....")
-system('/path/to/home/.local/share/r-miniconda/envs/r-scvi/bin/python /path/to/home/Programs/scripts/make_loom.py')
+system('python scenic/make_loom.py')
 print("2....")
-system('/path/to/home/.local/share/r-miniconda/envs/r-scvi/bin/python /path/to/home/Programs/scripts/binarize.py')
+system('python scenic/binarize.py')
 print("3....")
 write.table(seurat_object@meta.data, 'temp/meta.tsv', sep='\t', col.names=NA, quote = FALSE)
 incProgress(0.1)
@@ -24512,7 +24707,7 @@ print("4....")
 
 library(pheatmap)
 
-# デバッグ情報を出力する関数
+# Function to output debug information
 print_debug_info <- function(data, label) {
   print(paste("Debug info for:", label))
   print(paste("Dimensions:", paste(dim(data), collapse = "x")))
@@ -24522,7 +24717,7 @@ print_debug_info <- function(data, label) {
   print(summary(data))
 }
 
-# Z-scoreの計算
+# Calculate Z-score
 regulonsAUC <- seurat_object[[input$SCENICName]]$data
 cellInfo <- seurat_object@meta.data
 
@@ -24544,24 +24739,24 @@ df_results <- df_scores %>%
 
 #print_debug_info(df_results, "df_results")
 
-# Z-score >= 3.0 のregulon表示
+# Display regulons with Z-score >= 3.0
 top_regulons <- df_results %>%
   filter(Z >= 3.0) %>%
   arrange(desc(Z)) %>%
-  head(20)  # 上位20個を表示
+  head(20)  # Display top 20
 
 print("Top regulons with Z-score >= 3.0:")
 print(top_regulons)
 
-# 結果が空の場合の処理
+# Handle empty results
 if (nrow(top_regulons) == 0) {
   print("No regulons with Z-score >= 3.0 found. Adjusting threshold...")
-  # Z-scoreの最大値を表示
+  # Display maximum Z-score
   max_z <- max(df_results$Z, na.rm = TRUE)
   print(paste("Maximum Z-score:", max_z))
   
-  # 閾値を調整して再度フィルタリング
-  adjusted_threshold <- max(0, max_z - 1)  # 最大Z-scoreより1小さい値か0のどちらか大きい方
+  # Adjust threshold and refilter
+  adjusted_threshold <- max(0, max_z - 1)  # Larger of (max Z-score - 1) or 0
   top_regulons <- df_results %>%
     filter(Z >= adjusted_threshold) %>%
     arrange(desc(Z)) %>%
@@ -24572,18 +24767,18 @@ if (nrow(top_regulons) == 0) {
   print(top_regulons)
 }
 
-# ヒートマップの作成
+# Create heatmap
 if (nrow(top_regulons) > 0) {
   df_heatmap <- df_results %>%
     filter(regulon %in% top_regulons$regulon) %>%
     pivot_wider(names_from = regulon, values_from = Z) %>%
     column_to_rownames("cell_type")
 
-  # ヒートマップの描画
+  # Draw heatmap
   tryCatch({
 
     pheatmap(df_heatmap,
-             color = colorRampPalette(c("white", "yellow", "green", "blue"))(100),  # YlGnBu に近い色
+             color = colorRampPalette(c("white", "yellow", "green", "blue"))(100),  # Color similar to YlGnBu
              cluster_rows = FALSE,
              cluster_cols = FALSE,
              angle_col = 45,
@@ -24606,7 +24801,7 @@ if (nrow(top_regulons) > 0) {
     showNotification(paste("Error in generating heatmap:", e))
   })
 
-  # 結果の保存
+  # Save results
   write.csv(df_results, "scenic/regulon_zscore_results.csv", row.names = FALSE)
   print("Z-score results saved to CSV.")
 } else {
@@ -24625,11 +24820,11 @@ updateUtilitiesAssays()
         }}, error = function(e) {
       print(paste("Error :  ", e))
       showNotification(paste("Error :  ", e), type = 'error', duration=200)
-      showNotification("ファイルはダウンロード可能です。Step 3が途中までしか進行していない場合は、ダウンロードしたSCENIC.loomをアップロードしてサイドStep 3を行うと実行可能な場合があります。", type = 'error', duration=200)
+      showNotification("Files are available for download. If Step 3 has only partially completed, you may be able to proceed by uploading the downloaded SCENIC.loom file and running Step 3 again.", type = 'error', duration=200)
       session$sendCustomMessage("handler_alert", "There was an error.")
     }, finally = { # with or without error
         removeModal()
-})}) # SCENIC 終わり
+})}) # End of SCENIC
 
 
 observeEvent(input$Pyscenic2nd, {
@@ -24641,7 +24836,7 @@ withProgress(message = 'Calculating...', value = 0, {
 showNotification("This may take a long time...")
 incProgress(0.1)
 print(system("which python"))
-auc_command <- paste0('/path/to/home/.local/share/r-miniconda/envs/r-scvi/bin/python /path/to/home/Programs/scripts/auc_analysis.py ', input$IdentSCENIC)
+auc_command <- paste0('python scenic/auc_analysis.py ', input$IdentSCENIC)
 system(auc_command)
 updateUtilitiesAssays()
   file.copy("./temp/scenic.loom","./scenic/scenic.loom", overwrite = TRUE)
@@ -24681,7 +24876,7 @@ withProgress(message = 'Calculating...', value = 0.1, {
     updateSelInpColor()
 
 showNotification("Done CytoTRACE2")
-showNotification("スコアはデータはgene signatureで、分類はcluster identityで見られます。", duration=100)
+showNotification("Scores data can be viewed in gene signature, and classifications in cluster identity.", duration=100)
         }}, error = function(e) {
       print(paste("Error :  ", e))
       showNotification(paste("Error :  ", e), type = 'error', duration=200)
@@ -24735,20 +24930,20 @@ incProgress(0.1)
 print("2=============")
 
 if (input$irGSEAmethod %in% c("pagoda2", "VISION")){
-#下記のように直接seurat_objectでやるとSCTをかけた?データでうまくいかないので、データからスタートする。結果はseurat objectになる。
+# Direct seurat_object approach doesn't work well with SCT data so start from data. Result becomes seurat object.
 #seurat_object <<- irGSEA.score(seurat_object,  assay = "RNA",
 #               slot = "counts", ncores = 4, species = species, category=category, subcategory = subcategory, method = input$irGSEAmethod)
 
-# Seurat v5対応
+# Seurat v5 support
 counts_matrix <- GetAssayData(seurat_object, assay = seurat_object@active.assay, layer = "counts")
-irgsea <- irGSEA.score(counts_matrix, slot = "counts",maxGSSize = input$maxGSSize, #1000遺伝子まで増やす
+irgsea <- irGSEA.score(counts_matrix, slot = "counts",maxGSSize = input$maxGSSize, # Increase up to 1000 genes
   ncores = 4, species = species, category=category, subcategory = subcategory, method = input$irGSEAmethod)
 
   } else {
 
-# Seurat v5対応
+# Seurat v5 support
 data_matrix <- GetAssayData(seurat_object, assay = seurat_object@active.assay, layer = "data")
-irgsea <- irGSEA.score(data_matrix, slot = "data",maxGSSize = input$maxGSSize, #1000遺伝子まで増やす
+irgsea <- irGSEA.score(data_matrix, slot = "data",maxGSSize = input$maxGSSize, # Increase up to 1000 genes
   ncores = 4, species = species, category=category, subcategory = subcategory, method = input$irGSEAmethod)
 
   }
@@ -24763,19 +24958,19 @@ irgsea <- irGSEA.score(data_matrix, slot = "data",maxGSSize = input$maxGSSize, #
 print("3=============")
 
 
-# 修正：Assay5形式に対応
+# Fix: Support Assay5 format
 if (input$irGSEAmethod %in% names(irgsea@assays)) {
-  # Seurat v5対応
+  # Seurat v5 support
   score_data <- GetAssayData(irgsea, assay = input$irGSEAmethod, layer = "data")
 
 } else {
-  # pagoda2で結果が生成されなかった場合の対処
+  # Handle case where pagoda2 doesn't generate results
   if (input$irGSEAmethod == "pagoda2") {
-    stop(paste("アッセイ pagoda2 が作成されませんでした。",
-               "\n理由: 選択したgene setカテゴリでpagoda2が結果を生成できませんでした。",
-               "\n対処法: 別のgene setカテゴリを選択するか、AUCell、UCell、VISION、ssgsea等の他の手法を使用してください。"))
+    stop(paste("Assay pagoda2 could not be created.",
+               "\nReason: The selected gene set category did not generate results with pagoda2.",
+               "\nSolution: Select a different gene set category or use other methods like AUCell, UCell, VISION, or ssgsea."))
   } else {
-    stop(paste("アッセイ", input$irGSEAmethod, "が見つかりません。利用可能なアッセイ:", paste(names(irgsea@assays), collapse=", ")))
+    stop(paste("Assay", input$irGSEAmethod, "not found. Available assays:", paste(names(irgsea@assays), collapse=", ")))
   }
 }
 
@@ -24826,7 +25021,7 @@ gmt <- gmt %>%
 
 print(gmt)
 
-gmt_name <- make.names(str_remove(basename(input$uploadgmt$name), ".gmt")) #make.namesで名前をRに合わせる
+gmt_name <- make.names(str_remove(basename(input$uploadgmt$name), ".gmt")) # Adjust names to R with make.names
 
 subcategory <- input$irGSEAset
 
@@ -24838,18 +25033,18 @@ slot_name <- paste0(input$irGSEAmethod,'_',gmt_name)
 incProgress(0.1)
 
 if (input$irGSEAmethod %in% c("pagoda2", "VISION")){
-#下記のように直接seurat_objectでやるとSCTをかけた?データでうまくいかないので、データからスタートする。結果はseurat objectになる。
+# Direct seurat_object approach doesn't work well with SCT data so start from data. Result becomes seurat object.
 #seurat_object <<- irGSEA.score(seurat_object,  assay = "RNA",
 #               slot = "counts", ncores = 4, species = species, category=category, subcategory = subcategory, method = input$irGSEAmethod)
 
-# Seurat v5対応
+# Seurat v5 support
 counts_matrix <- GetAssayData(seurat_object, assay = seurat_object@active.assay, layer = "counts")
 irgsea <- irGSEA.score(counts_matrix, slot = "counts", maxGSSize = input$maxGSSize,
   ncores = 4, custom = T,  geneset = gmt, method = input$irGSEAmethod)
 
   } else {
 
-# Seurat v5対応
+# Seurat v5 support
 data_matrix <- GetAssayData(seurat_object, assay = seurat_object@active.assay, layer = "data")
 irgsea <- irGSEA.score(data_matrix, slot = "data", maxGSSize = input$maxGSSize,
   ncores = 4, custom = T,  geneset = gmt, method = input$irGSEAmethod)
@@ -24866,20 +25061,20 @@ irgsea <- irGSEA.score(data_matrix, slot = "data", maxGSSize = input$maxGSSize,
 #seurat_object[[slot_name]] <<- CreateAssayObject(data = irgsea[[input$irGSEAmethod]]@data)
 
 
-# 修正：Assay5形式に対応
+# Fix: Support Assay5 format
 if (input$irGSEAmethod %in% names(irgsea@assays)) {
-  # Seurat v5対応
+  # Seurat v5 support
   score_data <- GetAssayData(irgsea, assay = input$irGSEAmethod, layer = "data")
 
 } else {
-  # pagoda2で結果が生成されなかった場合の対処
+  # Handle case where pagoda2 doesn't generate results
   if (input$irGSEAmethod == "pagoda2") {
-    stop(paste("アッセイ pagoda2 が作成されませんでした。",
-               "\n理由: gene setが1つのみの場合、pagoda2は結果を生成しません。",
-               "\n対処法: 2つ以上のgene setを含むGMTファイルをアップロードしてください。",
-               "\nまたは、AUCell、UCell、VISION、ssgsea等の他の手法を使用してください。"))
+    stop(paste("Assay pagoda2 could not be created.",
+               "\nReason: pagoda2 does not generate results when there is only one gene set.",
+               "\nSolution: Please upload a GMT file containing two or more gene sets.",
+               "\nOr use other methods like AUCell, UCell, VISION, or ssgsea."))
   } else {
-    stop(paste("アッセイ", input$irGSEAmethod, "が見つかりません。利用可能なアッセイ:", paste(names(irgsea@assays), collapse=", ")))
+    stop(paste("Assay", input$irGSEAmethod, "not found. Available assays:", paste(names(irgsea@assays), collapse=", ")))
   }
 }
 
@@ -25260,7 +25455,7 @@ if (input$ALRAIndividual) {
 
 object.list <- SplitObject(seurat_object, split.by = input$BatchIdent3)
 
-# memory節約のために、seurat_objectは消す
+# Delete seurat_object to save memory
 seurat_object <<- NULL
 
       for (i in c(1:length(object.list))) {
@@ -25268,7 +25463,7 @@ seurat_object <<- NULL
       }
     seurat_object <<- merge(object.list[[1]], y = object.list[][2:length(object.list)], merge.data = TRUE)
 
-# v5ではlayerをjointする
+# For v5, join the layers
 if (is_assay5(seurat_object)){
 tryCatch({
           seurat_object <<- JoinLayers(seurat_object)
@@ -25371,16 +25566,16 @@ DefaultAssay(seurat_object) <<- "RECODE"
 
 output$matplotlib_plot <- renderImage({
     
-    # 一時ファイルのパスを生成
+    # Generate temporary file path
     outfile <- tempfile(fileext = ".png")
     
-    # 図のサイズを設定
+    # Set figure size
   plt$figure(figsize = c(6, 12))
   recode$report()
     plt$savefig(outfile, dpi = 100)
     plt$close()
     
-    # 画像を返す
+    # Return image
     list(
       src = outfile,
       contentType = "image/png",
@@ -25412,16 +25607,16 @@ tryCatch({
       if (identical(seurat_object, NULL)) session$sendCustomMessage("handler_alert", "Please, upload some data via the DATA INPUT tab first.")
       else {
 
-# データの取得（例：正規化されたデータ）
+# Get data (e.g., normalized data)
 data_to_copy <- GetAssayData(seurat_object, layer = "data")
 
-# 疎行列を密行列に変換
+# Convert sparse matrix to dense matrix
 data_dense <- as.matrix(data_to_copy)
 
-# データの転置と列名の設定
+# Transpose data and set column names
 data_t <- t(data_dense)
 data_len <- ncol(data_t)
-#全データコピーする
+# Copy all data
 #if (data_len > 50) {
 #	showNotification("More than 50 features. Only use the first 50.")
 #	data_len <- 50
@@ -25430,12 +25625,12 @@ data_len <- ncol(data_t)
 
 colnames(data_t) <- paste0("GSET_", 1:data_len)
 
-# 新しいDimReducオブジェクトの作成
+# Create new DimReduc object
 new_reduction <- CreateDimReducObject(embeddings = data_t, 
                                       key = "GSET_", 
                                       assay = DefaultAssay(seurat_object))
 
-# SeuratオブジェクトのreductionsリストにDimReducオブジェクトを追加
+# Add DimReduc object to reductions list of Seurat object
 seurat_object[["GSET"]] <<- new_reduction
 
 
@@ -25459,20 +25654,20 @@ tryCatch({
 genes_of_interest <- as.vector(unlist(strsplit(input$subsetGenes, "\\n")))
 print(genes_of_interest)
 
-# 2. 現在のアクティブassayを取得
+# 2. Get current active assay
 active_assay <- DefaultAssay(seurat_object)
 
-# 4. 実際に存在する遺伝子のみを抽出
+# 4. Extract only genes that actually exist
 existing_genes <- intersect(genes_of_interest, rownames(seurat_object))
 
-# 存在する遺伝子がない場合のエラーハンドリング
+# Error handling when no genes exist
 if (length(existing_genes) == 0) {
-  stop("指定された遺伝子のうち、データセットに存在するものがありません。")
+  stop("None of the specified genes exist in the dataset.")
 }
 
 print('aaaa')
 
-# 6. countsとdataレイヤーのデータを抽出
+# 6. Extract data from counts and data layers
 if (!is.null(seurat_object[[active_assay]]$counts)){
 counts_data <- seurat_object[[active_assay]]$counts[existing_genes,]
 } else { counts_data <- NULL }
@@ -25483,7 +25678,7 @@ data_data <- seurat_object[[active_assay]]$data[existing_genes,]
 print('bbbb')
 
 
-# 7. 新しいAssayオブジェクトを作成
+# 7. Create new Assay object
 if (!is.null(counts_data)) {
   new_assay <- CreateAssayObject(counts = counts_data)
 print("add from counts")
@@ -25494,11 +25689,11 @@ print("add from counts")
   stop("Neither counts nor data layer is available in the active assay")
 }
 
-# 8. 新しいAssayをSeuratオブジェクトに追加
+# 8. Add new Assay to Seurat object
 seurat_object[["SubsetGenes"]] <<- new_assay
 
 
-# 10. 新しいassayをアクティブに設定（オプション）
+# 10. Set new assay as active (optional)
 DefaultAssay(seurat_object) <<- "SubsetGenes"
 
 
@@ -25618,9 +25813,9 @@ observeEvent(input$confirmColumnToRownames, {
 
       # Update meta.features
       assay4_obj@meta.features <- data.frame(
-        orig.gene.symbol = gene_symbols,  # 元の遺伝子名（_あり）
-        gene.symbol = gene_symbols,       # aggregateで使用（_あり）
-        row.names = gene_symbols_rownames # Seurat互換（-版）
+        orig.gene.symbol = gene_symbols,  # Original gene names (with underscores)
+        gene.symbol = gene_symbols,       # Use in aggregate (with underscores)
+        row.names = gene_symbols_rownames # Seurat compatible (hyphen version)
       )
 
       # Convert back to Assay5
@@ -25640,9 +25835,9 @@ observeEvent(input$confirmColumnToRownames, {
       }
 
       seurat_object@assays[[assay_name]]@meta.features <<- data.frame(
-        orig.gene.symbol = gene_symbols,  # 元の遺伝子名（_あり）
-        gene.symbol = gene_symbols,       # aggregateで使用（_あり）
-        row.names = gene_symbols_rownames # Seurat互換（-版）
+        orig.gene.symbol = gene_symbols,  # Original gene names (with underscores)
+        gene.symbol = gene_symbols,       # Use in aggregate (with underscores)
+        row.names = gene_symbols_rownames # Seurat compatible (hyphen version)
       )
     }
 
@@ -25838,21 +26033,21 @@ observeEvent(input$confirmGeneConversion, {
           print(paste("  Assay type:", ifelse(is_v5, "Assay5", "Assay v4")))
 
           if (is_v5) {
-            # ===== Assay5: GetAssayData API でデータ取得 → リネーム → 再構築 =====
+            # ===== Assay5: GetAssayData API to get data -> rename -> rebuild =====
             tryCatch({
-              # JoinLayers してからデータ取得
+              # Get data after JoinLayers
               seurat_object <<- JoinLayers(seurat_object, assay = assay_name)
 
-              # counts を取得（GetAssayData は v4/v5 両対応）
+              # Get counts (GetAssayData supports both v4/v5)
               counts_mat <- GetAssayData(seurat_object, assay = assay_name, layer = "counts")
               original_rownames <- rownames(counts_mat)
               print(paste("  Got counts:", nrow(counts_mat), "x", ncol(counts_mat)))
 
-              # 遺伝子名マッピング
+              # Gene name mapping
               new_gene_names <- all_genes_mapped[original_rownames]
               new_gene_names <- gsub("_", "-", new_gene_names)
               names(new_gene_names) <- NULL
-              # NA（マッピングなし）は元の名前を保持
+              # NA (no mapping) keeps original names
               na_mask <- is.na(new_gene_names)
               if (any(na_mask)) {
                 new_gene_names[na_mask] <- original_rownames[na_mask]
@@ -25860,10 +26055,10 @@ observeEvent(input$confirmGeneConversion, {
               rownames(counts_mat) <- new_gene_names
               print(paste("  Renamed counts:", length(new_gene_names), "genes"))
 
-              # Assay5 として再構築
+              # Rebuild as Assay5
               new_assay <- CreateAssay5Object(counts = counts_mat)
 
-              # data layer（正規化済みデータ）があれば処理
+              # Process if data layer (normalized data) exists
               available_layers <- Layers(seurat_object[[assay_name]])
               if ("data" %in% available_layers) {
                 data_mat <- tryCatch(
@@ -25882,7 +26077,7 @@ observeEvent(input$confirmGeneConversion, {
                 }
               }
 
-              # scale.data layer があれば処理
+              # Process if scale.data layer exists
               if ("scale.data" %in% available_layers) {
                 scale_mat <- tryCatch(
                   GetAssayData(seurat_object, assay = assay_name, layer = "scale.data"),
@@ -25911,7 +26106,7 @@ observeEvent(input$confirmGeneConversion, {
                 VariableFeatures(new_assay) <- new_var
               }
 
-              # 置換（既に Assay5 として作成済み）
+              # Replace (already created as Assay5)
               seurat_object[[assay_name]] <<- new_assay
               print(paste("  Replaced assay as Assay5:", assay_name))
 
@@ -25921,7 +26116,7 @@ observeEvent(input$confirmGeneConversion, {
             })
 
           } else {
-            # ===== Assay v4: 直接変更 =====
+            # ===== Assay v4: Direct modification =====
             # Get features from each slot
             counts_features <- if (!is.null(current_assay@counts) && nrow(current_assay@counts) > 0)
               rownames(current_assay@counts) else NULL
@@ -25988,8 +26183,8 @@ observeEvent(input$confirmGeneConversion, {
 
         print("Gene name update completed")
 
-        # Ensembl → symbol 変換後、percent.mt を再計算
-        # （変換前は Ensembl ID で ^mt-/^MT- にマッチしなかったため 0 になっている）
+        # Recalculate percent.mt after Ensembl to symbol conversion
+        # (Before conversion was 0 because Ensembl IDs didn't match ^mt-/^MT-)
         tryCatch({
           mt_pattern <- if (organism == "mouse") "^mt-" else "^MT-"
           seurat_object[["percent.mt"]] <<- PercentageFeatureSet(seurat_object, pattern = mt_pattern)
@@ -26153,7 +26348,7 @@ observeEvent(input$confirmSpeciesConversion, {
     print(paste("Conversion direction:", stringr::str_to_title(current_organism), "→", target_species_label))
     print(paste("Conversion method:", input$speciesConversionMethod))
     
-    # Check if counts data exists in the active assay (v5対応)
+    # Check if counts data exists in the active assay (v5 support)
     active_assay <- DefaultAssay(seurat_object)
     counts_data <- tryCatch({
       Seurat::GetAssayData(seurat_object, assay = active_assay, layer = "counts")
@@ -26166,7 +26361,7 @@ observeEvent(input$confirmSpeciesConversion, {
       return()
     }
 
-    # Get gene names from the active assay (v5対応)
+    # Get gene names from the active assay (v5 support)
     current_genes <- rownames(counts_data)
     total_genes <- length(current_genes)
     
@@ -26289,7 +26484,7 @@ observeEvent(input$confirmSpeciesConversion, {
     # Set the default assay
     Seurat::DefaultAssay(seurat_object) <<- active_assay
     
-    # v5対応: GetAssayDataを使用
+    # v5 support: Use GetAssayData
     new_counts <- tryCatch({
       Seurat::GetAssayData(seurat_object, assay = active_assay, layer = "counts")
     }, error = function(e) {
@@ -26357,13 +26552,13 @@ observeEvent(input$runDIP, {
         write.table(t(as.matrix(seurat_object[[seurat_object@active.assay]]$counts)), 'usr_temp/temp.csv', col.names=NA, quote = FALSE, sep = ',')
         incProgress(0.2)
 
-##### deepImputeのパスを動的に検出
+##### Dynamically detect path for deepImpute
 deepimpute_path <- Sys.which("deepImpute")
 if (deepimpute_path == "") {
-  # フォールバック: 既知のパスを試す
+  # Fallback: try common paths
   possible_paths <- c(
-    "/path/to/home/.local/bin/deepImpute",
-    "/path/to/home/anaconda3/bin/deepImpute",
+    file.path(Sys.getenv("HOME"), ".local", "bin", "deepImpute"),
+    file.path(Sys.getenv("HOME"), "anaconda3", "bin", "deepImpute"),
     "/usr/local/bin/deepImpute"
   )
   for (p in possible_paths) {
@@ -26475,11 +26670,11 @@ content = function(file){
   zip_name <- paste("SCENIC", "zip", sep=".")
   print("zip_file name")
   print(zip_name)
-  myDir = tempdir() # temporary folderがどこかを得る
+  myDir = tempdir() # Get location of temporary folder
   withProgress(message = 'Zipping files...', value = 1, {
-    # cell metadataをscenic/に書き出す（metis SCENIC network analysis 2等で使用）
+    # Write cell metadata to scenic/ (used by metis SCENIC network analysis 2 etc)
     write.table(seurat_object@meta.data, 'scenic/cell_metadata.tsv', sep='\t', col.names=NA, quote = FALSE)
-    zip::zip(zipfile = file, files = "scenic", mode = "cherry-pick") # temp folderにzip fileを作る zip::zipでないとmodeが指定できない。
+    zip::zip(zipfile = file, files = "scenic", mode = "cherry-pick") # Create zip file in temp folder - must use zip::zip to specify mode
   })
   },
   contentType = "application/zip"
@@ -26624,7 +26819,7 @@ content = function(file){
         seurat_object_reduc <- as.data.frame(seurat_object@reductions[[input$umapType]]@cell.embeddings)
         seurat_object_reduc <- seurat_object_reduc[, c(1:ncol(seurat_object_reduc))]
         seurat_object_reduc$Cell_id <- rownames(seurat_object_reduc)
-        reduc_data <- left_join(seurat_object_reduc, meta) #metaがふかされる
+        reduc_data <- left_join(seurat_object_reduc, meta) # meta is loaded
         print("length(reduc_data)")
         print(length(reduc_data))
 
@@ -26681,15 +26876,15 @@ content = function(file){
           } else if (str_detect(tolower(type), pattern = "dfm")){reduc_name <- 'DC'
           } else {reduc_name <- "UNKNOWN"}
 
-        reduc.key <- seurat_object@reductions[[input$umapType]]@key #これでreduction keyが取得できる
+        reduc.key <- seurat_object@reductions[[input$umapType]]@key # Get reduction key this way
         print(reduc.key)
         print(input$umapX)
                 print(input$umapY)
 
 
-#        if(dims == 2) # dimで分ける
+#        if(dims == 2) # Divide by dims
 #        {
-           if (input$umapSplitByFlag & input$umapUseDimPlot) { #splitするとき
+           if (input$umapSplitByFlag & input$umapUseDimPlot) { # When splitting
             print('split.by')
             print(input$umapSplitBy)
 
@@ -26719,7 +26914,7 @@ if (input$umapReverseY){
 }
 
 
-            } else if (input$umapUseDimPlot) {#splitしないでdimplot
+            } else if (input$umapUseDimPlot) {# Dimplot without splitting
               if (input$umapLabelSize > 0){
 
           if (input$umapRandom){
@@ -26754,10 +26949,10 @@ if (input$umapReverseY){
               } else { #umap_split_flag false
 
           if (input$umapRandom){
-            reduc_data <- reduc_data[sample(1:nrow(reduc_data)), ] #ならべ変え
+            reduc_data <- reduc_data[sample(1:nrow(reduc_data)), ] # Rearrange
           }
 
-           if (input$umapSplitByFlag) { #splitするとき
+           if (input$umapSplitByFlag) { # When splitting
             library(patchwork)
             library(ggrepel)
             print('ggplot split.by')
@@ -26777,7 +26972,7 @@ if (input$umapReverseY){
             reduc_sub <- reduc_data[reduc_data[input$umapSplitBy] == split_name[x],]
 
             p_sub_neb[[x]] <-  ggplot(data=reduc_sub, aes_string(x=colnames(reduc_sub)[input$umapX], y=colnames(reduc_sub)[input$umapY],
-               colour =input$umapColorBy, fill=input$umapColorBy)) & #outlineとfillを同じに
+               colour =input$umapColorBy, fill=input$umapColorBy)) & # Use same outline and fill
             geom_point(size= as.numeric(input$umapDotSize), shape=21, stroke=as.numeric(input$umapDotBorder))&
             scale_fill_manual(values = plot_cols) &
             scale_colour_manual(values = outline_cols) &
@@ -26795,7 +26990,7 @@ if (input$umapReverseY){
             p_sub_neb[[x]] <- LabelClusters(plot = p_sub_neb[[x]], id = input$umapColorBy, size = input$umapLabelSize,
               colour = input$umaplegendtextColor, check_overlap = TRUE, fontface = "bold")
 
-        #最後のplotにはlegendをつける
+        # Add legend to final plot
         if ( x == col_len){
         p_sub_neb[[x]] <- p_sub_neb[[x]] + theme(legend.position = "right")+
         theme(legend.text=element_text(size=input$umaplegendtextSize, face='plain'),
@@ -26843,12 +27038,12 @@ if (input$umapReverseY){
   p <- p & scale_y_reverse()
 }
 
-      } }#umap_split_flagの終わり
+      } }# End of umap_split_flag
 
         # output$umapPlot <- renderPlotly({plotly::ggplotly(p, height=input$umapHeight, width=input$umapWidth)})
         global_umap <<- p
           output$umapPlot <- renderPlot(p, height=input$umapHeight, width=input$umapWidth)
- #       } #umapの終わり
+ #       } # End of umap
 
 
   #      else if( dims == 3) #--------------3D--------------------
@@ -26896,7 +27091,7 @@ updateReduction3D <- function()
           # Feature plot mode
           gene_expr <- FetchData(seurat_object, vars = input$feature3DGeneSelect)
           
-          # 直接plotlyのカラースケール名を使用
+          # Use plotly color scale names directly
           colorscale <- input$feature3DColor
           
         } else {
@@ -27073,7 +27268,7 @@ updateReduction3D <- function()
         reduc_data <- left_join(seurat_object_reduc, meta)
         print(head(reduc_data))
 
-        if((str_detect(type, pattern = "umap") |str_detect(type, pattern = "UMAP")) & dims == 2) # umapを含むreductionのとき
+        if((str_detect(type, pattern = "umap") |str_detect(type, pattern = "UMAP")) & dims == 2) # When reduction includes umap
         {
           p <- ggplot(data=reduc_data, aes_string(x=colnames(reduc_data)[1], y=colnames(reduc_data)[2], fill=input$umapColorBy)) +
             geom_point(size= as.numeric(input$umapDotSize), shape=21, alpha= as.numeric(input$umapDotOpacity), stroke=as.numeric(input$umapDotBorder))+
@@ -27487,10 +27682,10 @@ updateUtilitiesReduction <- function()
 }
 
 
-  updateQC_choices <- function() #init_seuratがないので、surat_objectで設定するように変更
+  updateQC_choices <- function() # Changed to set with seurat_object since init_seurat doesn't exist
   {
 #  updateSliderInput(session, "minUniqueGenes", min = min(init_seurat_object$nFeature_RNA)-1, max = min(init_seurat_object$nFeature_RNA) + 500, value = as.numeric(quantile(init_seurat_object$nFeature_RNA, probs = 0.02)))
-#   na.rm = TRUEを追加してmissing valueに対応
+#   Add na.rm = TRUE to handle missing values
 #  updateNumericInput(session, "minUniqueGenes", min = min(seurat_object$nFeature_RNA), max = max(seurat_object$nFeature_RNA), value = round(as.numeric(quantile(seurat_object$nFeature_RNA, probs = 0.02,  na.rm = TRUE)),digits=0))
 
 #    updateSliderInput(session, "maxUniqueGenes", min = max(init_seurat_object$nFeature_RNA)-1000, max = max(init_seurat_object$nFeature_RNA)+1, value = as.numeric(quantile(init_seurat_object$nFeature_RNA, probs = 0.98)))
@@ -27555,7 +27750,7 @@ tryCatch({
 #    if ('SCT.pca.umap' %in% reductions_choices ){ umap_select <-  'SCT.pca.umap'}
 #    if ('seurat.pca.umap' %in% reductions_choices ){ umap_select <-  'seurat.pca.umap'}
 #    if ('RNA.scvi.umap' %in% reductions_choices ){ umap_select <-  'RNA.scvi.umap'}
-# umapは最後を選択する
+# Select last for umap
 umap_match <- str_subset(reductions_choices, pattern='.*umap|UMAP')
 umap_select <- umap_match[length(umap_match)]
 pca_match <- str_subset(reductions_choices, pattern='.*pca|PCA')
@@ -27572,6 +27767,7 @@ pca_select <- pca_match[length(pca_match)]
     updateSelectInput(session, "umapType2", choices = reductions_choices, selected = umap_select)  #umapType
     updateSelectInput(session, "umapType3D", choices = reductions_choices, selected = umap_select)  #umapType
     updateSelectInput(session, "deleteReduc", choices = reductions_choices, selected = NULL)  #umapType
+    updateSelectInput(session, "lassoReduction", choices = reductions_choices, selected = umap_select)  #Cell Selection
       }, error = function(e) {
       print(paste("Error :  ", e))
       showNotification(paste("Error :  ", e), type = 'error', duration=200)
@@ -27598,12 +27794,12 @@ pca_select <- pca_match[length(pca_match)]
   if (!is.null(seurat_object@meta.data)){
   seurat_object@meta.data[]  <<- lapply(seurat_object@meta.data, function(x) {if((length(levels(as.factor(x))) < 50) ) {as.factor(x)
     } else { x } })
-} #factor型に変換する
+} # Convert to factor type
      tableMeta <- seurat_object@meta.data
     f <- sapply(tableMeta, is.factor)
     factors <- colnames(tableMeta[, f])
     print(factors)
-# metadataのupdateもする
+# Also update metadata
     updateSelectInput(session, "deletemeta", choices = colnames(seurat_object@meta.data), selected = "")
     updateSelectInput(session, "metaToReductionCols", choices = colnames(seurat_object@meta.data), selected = "")
 
@@ -27631,7 +27827,7 @@ pca_select <- pca_match[length(pca_match)]
     updateSelectInput(session, "augurCellTypeCol", choices = factors, selected = "seurat_clusters")
     updateSelectInput(session, "augurLabelCol", choices = factors, selected = "orig.ident")
     updateSelectInput(session, "cellchatSplit", choices = factors, selected = "orig.ident")
-#        updateSelectInput(session, "QCCluster", choices = (levels(seurat_object@meta.data[, 'seurat_clusters']))) # QC用
+#        updateSelectInput(session, "QCCluster", choices = (levels(seurat_object@meta.data[, 'seurat_clusters']))) # For QC
   updateSelectInput(session, "BatchIdent", choices = factors, selected = 'orig.ident')
   updateSelectInput(session, "BatchIdent2", choices = factors, selected = 'orig.ident')
     updateSelectInput(session, "BatchIdent3", choices = factors, selected = 'orig.ident')
@@ -27646,6 +27842,7 @@ pca_select <- pca_match[length(pca_match)]
                 updateSelectInput(session, "bmmBatchVar", choices = factors, selected = "orig.ident")
                 updateSelectInput(session, "bmmDonorKey", choices = factors, selected = "orig.ident")
                 updateSelectInput(session, "heatmapGroupBy", choices = factors, selected = "seurat_clusters")
+                updateSelectInput(session, "lassoColorBy", choices = factors, selected = "seurat_clusters")  #Cell Selection
         }, error = function(e) {
       print(paste("Error :  ", e))
       showNotification(paste("Error :  ", e), type = 'error', duration=200)
@@ -27703,7 +27900,7 @@ pca_select <- pca_match[length(pca_match)]
   updateGeneSearchFP <- function()
   {
     tryCatch({
-    #total_genes <- rownames(seurat_object[[DefaultAssay(seurat_object)]]$counts) #SCENIC対応
+    # total_genes <- rownames(seurat_object[[DefaultAssay(seurat_object)]]$counts) # SCENIC support
     total_genes <- row.names(seurat_object@assays[seurat_object@active.assay][[1]])
     updateSelectizeInput(session, 'findMarkersGeneSelect', choices = total_genes, server = TRUE) # server-side selectize drastically improves performance
     updateSelectizeInput(session, 'findMarkersGeneSelect2', choices = total_genes, server = TRUE)
@@ -27729,11 +27926,11 @@ pca_select <- pca_match[length(pca_match)]
   {
     tryCatch({
     if (!is.null(seurat_object@meta.data[, 'seurat_clusters'])) {
-      print("seurat_clusters あり)")
+      print("seurat_clusters exists")
       all_cluster_names <- (levels(seurat_object@meta.data[, 'seurat_clusters']))
       Idents(seurat_object) <<- seurat_object@meta.data$seurat_clusters
     } else if (!is.null(seurat_object@meta.data[, 'cell.ident'])) {
-      print("cell.ident あり)")
+      print("cell.ident exists")
       all_cluster_names <- (levels(seurat_object@meta.data[, 'cell.ident']))
       Idents(seurat_object) <<- seurat_object@meta.data$cell.ident
     } else if (!is.null(seurat_object@active.ident)) {
@@ -27761,7 +27958,7 @@ pca_select <- pca_match[length(pca_match)]
         updateSelectInput(session, "MASTSecondCluster", choices = all_cluster_names)
         updateSelectInput(session, "SpatialDimClusters", choices = all_cluster_names, selected = NULL)
         updateSelectInput(session, "cells.highlight", choices = all_cluster_names, selected = NULL)
- #   updateSelectInput(session, "QCCluster", choices = (levels(seurat_object@meta.data[, 'orig.ident']))) # QC用
+ #   updateSelectInput(session, "QCCluster", choices = (levels(seurat_object@meta.data[, 'orig.ident']))) # For QC
     } , error = function(e) { showNotification('No metadata for clustering', type = "error")}
     )
    }
@@ -28044,7 +28241,7 @@ pca_select <- pca_match[length(pca_match)]
     export_ligandReceptor_full_RNA <<- ""
     export_ligandReceptor_short_RNA <<- ""
 
-    # 追加分
+    # Additions
 
   }
 
