@@ -14,11 +14,6 @@ ui <- dashboardPage(
     # Toggle button at the top of sidebar
     tags$div(
       class = "sidebar-toggle-container",
-      tags$div(
-        class = "sidebar-brand",
-        tags$img(src = "images/scalaplus_icon.png", alt = "SCALA+ logo"),
-        tags$span("SCALA+")
-      ),
       tags$a(
         href = "javascript:void(0)",
         class = "sidebar-toggle-btn",
@@ -5596,6 +5591,14 @@ tabPanel("Spatial subsetting", fluidRow(
       tabItem(tabName = "help",
               fluidRow(
                 column(12,
+                       tags$div(
+                         class = "help-brand",
+                         tags$img(src = "images/scalaplus_icon.png", alt = "SCALA+ logo"),
+                         tags$div(
+                           tags$div(class = "help-brand-name", "SCALA+"),
+                           tags$p("The SCALA+ logo is inspired by Ariadne, whose thread guided Theseus out of the Labyrinth in Greek mythology. The golden thread symbolizes cellular differentiation trajectories, while the mirror represents a window into the hidden world of cells.")
+                         )
+                       ),
                        tabsetPanel(
                          tabPanel("Examples",
                                   div(class = "div_container",

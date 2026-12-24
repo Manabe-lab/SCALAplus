@@ -436,24 +436,31 @@ body.warm-theme .sidebar-reopen-toggle:hover {
 }
 
 /* SCALA+ logo (Ariadne's thread) */
-.sidebar-brand {
+.help-brand {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 10px;
-  align-self: center;
+  gap: 18px;
+  margin: 10px 10px 15px 10px;
 }
 
-.sidebar-brand img {
-  width: 52px;
-  height: 52px;
+.help-brand img {
+  width: 96px;
+  height: 96px;
+  flex-shrink: 0;
 }
 
-.sidebar-brand span {
-  color: #ffffff;
-  font-size: 22px;
+.help-brand-name {
+  font-size: 24px;
   font-weight: 600;
-  letter-spacing: 1px;
+  color: #34495e;
+}
+
+.help-brand p {
+  font-size: 13px;
+  font-style: italic;
+  color: #5d6d7e;
+  max-width: 720px;
+  margin: 4px 0 0 0;
 }
 
 .about-logo {
