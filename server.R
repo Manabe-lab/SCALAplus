@@ -16408,6 +16408,231 @@ observeEvent(input$findMarkersFeaturePairConfirm, {
 })
 
 
+# WebGL is unavailable in some browsers (GPU acceleration off, remote desktop, VM);
+# scattergl then cannot draw, so those browsers get the SVG scatter instead.
+session$onFlushed(function() {
+  shinyjs::runjs("Shiny.setInputValue('scalaWebGL', !!document.createElement('canvas').getContext('webgl'));")
+}, once = TRUE)
+scatter_trace_type <- function() {
+  if (isFALSE(input$scalaWebGL)) {
+    showNotification("WebGL is unavailable in this browser: using SVG drawing, which is slower for many cells. Enable hardware acceleration in the browser settings for full speed.", type = "warning", duration = 15)
+    "scatter"
+  } else {
+    "scattergl"
+  }
+}
+
+# 2D Density Plot (Feature Inspection)
+density2D_currentPlot <- reactiveVal(NULL)
+
+observeEvent(input$density2D_confirm, {
+  tryCatch({
+    req(seurat_object, input$density2D_feature1, input$density2D_feature2)
+    showModal(modalDialog(div('Generating 2D density plot...', style = 'color:#ffffff; background-color:#222d32;'),
+                          footer = NULL, style = 'font-size:20px; text-align:center;position:absolute;'))
+
+    feat1 <- input$density2D_feature1
+    feat2 <- input$density2D_feature2
+    group_by <- input$density2D_groupBy
+    split_by <- if (input$density2D_splitBy == "none") NULL else input$density2D_splitBy
+    style <- input$density2D_style
+    alpha_val <- input$density2D_alpha
+    pt_size <- input$density2D_ptSize
+
+    # Fetch data for both features and grouping
+    vars_to_fetch <- c(feat1, feat2, group_by)
+    if (!is.null(split_by)) vars_to_fetch <- c(vars_to_fetch, split_by)
+    df <- FetchData(seurat_object, vars = unique(vars_to_fetch))
+
+    # Prepare colors
+    color_length <- length(unique(df[[group_by]]))
+    use_umap_cols <- isTRUE(input$density2D_useUmapColors)
+    cols <- NULL
+    if (use_umap_cols) {
+      shared <- shared_cluster_cols()
+      if (!is.null(shared$cols) && identical(shared$colorBy, group_by)) {
+        cols <- shared$cols
+      }
+    }
+    if (is.null(cols)) {
+      col_vector <- brewer.pal(min(12, brewer.pal.info["Set1", "maxcolors"]), "Set1")
+      if (length(col_vector) < color_length) {
+        cols <- colorRampPalette(col_vector)(color_length)
+      } else {
+        cols <- col_vector[1:color_length]
+      }
+      identity_levels <- levels(factor(df[[group_by]]))
+      cols <- setNames(cols, identity_levels)
+    }
+
+    if (style == "gating") {
+      # Interactive gating mode: plotly with lasso/box select
+      df$cell_id <- rownames(df)
+      df$color_group <- as.character(df[[group_by]])
+
+      # Build per-group traces for proper color mapping and lasso selection
+      groups <- unique(df$color_group)
+      color_vec <- if (!is.null(names(cols))) cols else setNames(cols, groups)
+
+      fig <- plotly::plot_ly(source = "density2DGate")
+      gate_trace_type <- scatter_trace_type()
+
+      for (grp in groups) {
+        grp_df <- df[df$color_group == grp, , drop = FALSE]
+        grp_color <- if (grp %in% names(color_vec)) color_vec[[grp]] else "#999999"
+        fig <- fig %>% plotly::add_trace(
+          data = grp_df,
+          x = grp_df[[feat1]],
+          y = grp_df[[feat2]],
+          customdata = grp_df$cell_id,
+          name = grp,
+          type = gate_trace_type,
+          mode = "markers",
+          marker = list(size = max(pt_size * 2, 3), opacity = alpha_val, color = grp_color),
+          showlegend = TRUE
+        )
+      }
+
+      fig <- fig %>%
+        plotly::layout(
+          dragmode = "lasso",
+          xaxis = list(title = feat1),
+          yaxis = list(title = feat2),
+          legend = list(title = list(text = group_by)),
+          shapes = list(
+            list(type = "line", x0 = median(df[[feat1]], na.rm = TRUE), x1 = median(df[[feat1]], na.rm = TRUE),
+                 y0 = 0, y1 = 1, yref = "paper", line = list(color = "grey70", dash = "dash", width = 1)),
+            list(type = "line", y0 = median(df[[feat2]], na.rm = TRUE), y1 = median(df[[feat2]], na.rm = TRUE),
+                 x0 = 0, x1 = 1, xref = "paper", line = list(color = "grey70", dash = "dash", width = 1))
+          )
+        ) %>%
+        plotly::config(displaylogo = FALSE)
+
+      output$density2D_gatingPlot <- plotly::renderPlotly(fig)
+      density2D_gate_cells(NULL)
+      output$density2D_gateInfo <- renderPrint({ cat("No cells gated yet.\nDraw a region on the plot.") })
+      output$density2D_gateDetail <- renderPrint({ cat("") })
+
+    } else {
+      # Static ggplot modes (density / scatter)
+      output$density2D_plot <- renderPlot({
+        p <- ggplot(df, aes(x = .data[[feat1]], y = .data[[feat2]])) +
+          labs(x = feat1, y = feat2, color = group_by, fill = group_by) +
+          geom_vline(xintercept = if (is.numeric(df[[feat1]])) median(df[[feat1]], na.rm = TRUE) else 0, colour = "grey70", linetype = "dashed") +
+          geom_hline(yintercept = if (is.numeric(df[[feat2]])) median(df[[feat2]], na.rm = TRUE) else 0, colour = "grey70", linetype = "dashed") +
+          theme(text = element_text(size = 14),
+                panel.background = element_blank(),
+                axis.text.x = element_text(color = "black"),
+                axis.text.y = element_text(color = "black"),
+                axis.line = element_line(),
+                strip.background = element_rect(color = "black"))
+
+        if (style == "density") {
+          p <- p + stat_density_2d(aes(color = .data[[group_by]], fill = .data[[group_by]]),
+                                   geom = "polygon", alpha = alpha_val, position = "identity")
+        } else {
+          p <- p + geom_point(aes(color = .data[[group_by]]), size = pt_size, alpha = alpha_val)
+        }
+
+        p <- p + scale_color_manual(values = cols) + scale_fill_manual(values = cols)
+
+        if (!is.null(split_by)) {
+          p <- p + facet_wrap(as.formula(paste("~", split_by)), ncol = 3)
+        }
+
+        density2D_currentPlot(p)
+        print(p)
+      }, height = input$density2D_H, width = input$density2D_W)
+    }
+  }, error = function(e) {
+    showNotification(paste("Error:", e$message), type = "error", duration = 30)
+  }, finally = { removeModal() })
+})
+
+output$density2D_download <- downloadHandler(
+  filename = function() { paste0("2D_density_", Sys.Date(), ".png") },
+  content = function(file) {
+    p <- density2D_currentPlot()
+    req(p)
+    ggsave(file, plot = p, width = input$density2D_W / 100, height = input$density2D_H / 100, dpi = 150)
+  }
+)
+
+# 2D Density Gating
+density2D_gate_cells <- reactiveVal(NULL)
+
+# Gate: Preview
+observeEvent(input$density2D_gatePreview, {
+  req(seurat_object)
+  tryCatch({
+    sel <- plotly::event_data("plotly_selected", source = "density2DGate")
+    if (is.null(sel) || nrow(sel) == 0) {
+      showNotification("No cells selected. Draw a lasso or rectangle on the plot first.", type = "warning")
+      return()
+    }
+
+    selected_cells <- sel$customdata
+    selected_cells <- intersect(selected_cells, colnames(seurat_object))
+    density2D_gate_cells(selected_cells)
+
+    n_selected <- length(selected_cells)
+    n_total <- ncol(seurat_object)
+    meta <- seurat_object@meta.data[selected_cells, , drop = FALSE]
+
+    output$density2D_gateInfo <- renderPrint({
+      cat(sprintf("Gated: %d / %d cells (%.1f%%)\n\n", n_selected, n_total, 100 * n_selected / n_total))
+      if ("seurat_clusters" %in% colnames(meta)) {
+        cat("Cluster distribution:\n")
+        tbl <- sort(table(meta$seurat_clusters), decreasing = TRUE)
+        for (cl in names(tbl)) {
+          cat(sprintf("  %s: %d\n", cl, tbl[cl]))
+        }
+      }
+    })
+
+    output$density2D_gateDetail <- renderPrint({
+      cat(sprintf("%d cells in gate from %d total\n", n_selected, n_total))
+      cat(sprintf("Features: %s vs %s\n", input$density2D_feature1, input$density2D_feature2))
+    })
+
+    showNotification(paste0(n_selected, " cells in gate"), type = "message")
+  }, error = function(e) {
+    showNotification(paste("Gate preview error:", e$message), type = "error")
+  })
+})
+
+# Gate: Apply subset
+observeEvent(input$density2D_gateApply, {
+  req(seurat_object)
+  tryCatch({
+    selected_cells <- density2D_gate_cells()
+    if (is.null(selected_cells) || length(selected_cells) == 0) {
+      showNotification("No cells gated. Use 'Preview gate' first.", type = "warning")
+      return()
+    }
+
+    n_before <- ncol(seurat_object)
+    seurat_object <<- subset(seurat_object, cells = selected_cells)
+    seurat_object@meta.data <<- droplevels(seurat_object@meta.data)
+    n_after <- ncol(seurat_object)
+
+    updateMetadata()
+    updateSelInpColor()
+
+    density2D_gate_cells(NULL)
+
+    output$density2D_gateInfo <- renderPrint({
+      cat(sprintf("Gate applied: %d -> %d cells\n", n_before, n_after))
+      cat("Click 'Plot' to update the plot with new data.")
+    })
+
+    showNotification(paste0("Gate applied: ", n_before, " -> ", n_after, " cells"), type = "message")
+  }, error = function(e) {
+    showNotification(paste("Gate apply error:", e$message), type = "error")
+  })
+})
+
+
 observeEvent(input$findMarkersViolinConfirm, {
   session$sendCustomMessage("handler_startLoader", c("DEA6_loader", 10))
   session$sendCustomMessage("handler_disableAllButtons", "findMarkersViolinConfirm")
@@ -28038,6 +28263,9 @@ pca_select <- pca_match[length(pca_match)]
                 updateSelectInput(session, "bmmDonorKey", choices = factors, selected = "orig.ident")
                 updateSelectInput(session, "heatmapGroupBy", choices = factors, selected = "seurat_clusters")
                 updateSelectInput(session, "lassoColorBy", choices = factors, selected = "seurat_clusters")  #Cell Selection
+                updateSelectInput(session, "density2D_groupBy", choices = factors, selected = 'seurat_clusters')
+                density2D_split_choices <- c("None" = "none", setNames(factors, factors))
+                updateSelectInput(session, "density2D_splitBy", choices = density2D_split_choices, selected = "none")
         }, error = function(e) {
       print(paste("Error :  ", e))
       showNotification(paste("Error :  ", e), type = 'error', duration=200)
@@ -28103,6 +28331,11 @@ pca_select <- pca_match[length(pca_match)]
     updateSelectizeInput(session, 'findMarkersGeneSelect3', choices = total_genes, server = TRUE)
     updateSelectizeInput(session, 'findMarkersFeaturePair1', choices = total_genes, server = TRUE)
     updateSelectizeInput(session, 'findMarkersFeaturePair2', choices = total_genes, server = TRUE)
+    # 2D density plot: genes + numeric metadata columns
+    numeric_meta <- names(which(sapply(seurat_object@meta.data, is.numeric)))
+    density2D_choices <- c(numeric_meta, total_genes)
+    updateSelectizeInput(session, 'density2D_feature1', choices = density2D_choices, server = TRUE)
+    updateSelectizeInput(session, 'density2D_feature2', choices = density2D_choices, server = TRUE)
     updateSelectizeInput(session, 'feature3DGeneSelect', choices = total_genes, server = TRUE)
      updateSelectizeInput(session, 'SpatialGene', choices = total_genes, server = TRUE)
      updateSelectizeInput(session, 'genesOfInterest', choices = total_genes, server = TRUE)

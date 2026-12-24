@@ -3437,6 +3437,54 @@ tags$br(),
                            )
                          )
                          ),
+                         tabPanel("2D Density plot", fluidRow(
+                           box(width = 3, status = "info", solidHeader = T, title = "Options",
+                               tags$p("Plot two features (genes, scores, metadata) as a 2D density plot.", style = "font-size: 11px; color: #888;"),
+                               selectizeInput("density2D_feature1", "X-axis feature:", choices = NULL, multiple = FALSE),
+                               selectizeInput("density2D_feature2", "Y-axis feature:", choices = NULL, multiple = FALSE),
+                               selectInput("density2D_groupBy", "Color by:", choices = c("seurat_clusters")),
+                               checkboxInput("density2D_useUmapColors", "Use UMAP colors", value = TRUE),
+                               selectInput("density2D_splitBy", "Split by:", choices = c("None" = "none"), selected = "none"),
+                               radioButtons("density2D_style", "Style:",
+                                            choices = list("Density contour" = "density", "Scatter" = "point",
+                                                           "Interactive (gating)" = "gating"), selected = "density"),
+                               sliderInput("density2D_alpha", "Opacity:", min = 0.05, max = 1, value = 0.15, step = 0.05),
+                               numericInput("density2D_ptSize", "Point size (scatter):", value = 1, min = 0.1, max = 5, step = 0.1),
+                               numericInput("density2D_W", "Width:", value = 800, min = 400, max = 2000, step = 100),
+                               numericInput("density2D_H", "Height:", value = 600, min = 300, max = 1500, step = 100),
+                               actionButton("density2D_confirm", "Plot", class = "btn btn-info"),
+                               tags$hr(),
+                               conditionalPanel(
+                                 condition = "input.density2D_style != 'gating'",
+                                 downloadButton("density2D_download", "Download plot")
+                               ),
+                               conditionalPanel(
+                                 condition = "input.density2D_style == 'gating'",
+                                 tags$hr(),
+                                 tags$h4("Gating"),
+                                 tags$p("Draw a lasso or rectangle on the plot to select cells.", style = "font-size: 11px; color: #888;"),
+                                 verbatimTextOutput("density2D_gateInfo"),
+                                 actionButton("density2D_gatePreview", "Preview gate", class = "btn btn-info"),
+                                 actionButton("density2D_gateApply", "Apply gate (subset)", class = "btn btn-danger"),
+                                 tags$p(style = "color: #c9302c; margin-top: 5px; font-size: 11px;",
+                                   "Apply gate will permanently remove ungated cells")
+                               )
+                           ),
+                           box(width = 9, status = "info", solidHeader = T, title = "2D Density Plot",
+                               conditionalPanel(
+                                 condition = "input.density2D_style != 'gating'",
+                                 plotOutput("density2D_plot", height = "auto")
+                               ),
+                               conditionalPanel(
+                                 condition = "input.density2D_style == 'gating'",
+                                 tags$p("Use lasso or box select in the toolbar to gate cells."),
+                                 shinycssloaders::withSpinner(
+                                   plotlyOutput("density2D_gatingPlot", height = "700px")
+                                 ),
+                                 verbatimTextOutput("density2D_gateDetail")
+                               )
+                           )
+                         )),
                          tabPanel("Violin plot", fluidRow(
                            box(width = 3, status = "info", solidHeader = TRUE, title = "Options",
                                radioButtons("findMarkersViolinFeaturesSignature", label = "Select between gene or signature: ",
