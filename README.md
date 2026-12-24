@@ -33,6 +33,7 @@ If you use SCALA+, please cite the original SCALA paper:
 - **CellBender remove-background**
 - **Velocyto** RNA velocity
 - **scDblFinder** doublet detection
+- **Marker identification**: COSG and scran `findMarkers` added as selectable algorithms
 - **DEG analysis** (separate from marker identification)
 - **Gene Set Score** (UCell, GSDensity)
 - **Pseudobulk analysis**

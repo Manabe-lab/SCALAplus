@@ -160,10 +160,18 @@ if("gsdensity" %in% rownames(installed.packages()))
   remotes::install_github("KChen-lab/gsdensity", upgrade=c("never"))
 }
 
+if("COSG" %in% rownames(installed.packages()))
+{
+  print("COSG is installed")
+} else {
+  remotes::install_github("genecell/COSGR", upgrade=c("never"))
+}
+
 # 
 
 # Step 4: Check and install (if required) libraries from BioConductor through BiocManager
 libraries_bioconductor <- c(
+  "scran",
   "FlowSOM",
   "DirichletMultinomial",
   "TFBSTools",

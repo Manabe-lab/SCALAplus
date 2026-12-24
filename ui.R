@@ -3710,8 +3710,12 @@ tags$br(),
                                                        "Student's t-test" = "t",
                                                        "DESeq2" = "DESeq2",
                                                        "Pseudoreplicate-DESeq2" = 'deseq',
-                                                       "Pseudoreplicate-limma" = 'limma'
+                                                       "Pseudoreplicate-limma" = 'limma',
+                                                       "COSG (cosine specificity marker)" = "cosg",
+                                                       "scran findMarkers" = "scran"
                                                      )),
+                                         actionLink("findMarkersTestHelp", icon("question-circle"), style = "margin-left: 8px;"),
+                                         tags$span(" About each test", style = "margin-left: 4px; font-size: 12px; color: #888;"),
                                          radioButtons("findMarkersLogBase", label = "Base used for average logFC calculation: ",
                                                       choices = list("log(e)" = "avg_logFC",
                                                                      "log(2)" = "avg_log2FC"
@@ -3720,6 +3724,18 @@ tags$br(),
 
                                        selectInput("MASTRegressColumns2", "Select latent variables to include for model in MAST, Logistic regression, Negative binomial, or Poisson.", list(), selected = NULL, multiple = TRUE, selectize = TRUE, width = NULL, size = NULL),
                                        tags$h5("Add Cellular Detection Rate (CDR) to MAST model. You can calculate CDR on DEG ANALYSIS."),
+
+                                       conditionalPanel(
+                                         condition = "input.findMarkersTest == 'cosg'",
+                                         sliderInput("cosgMu", "COSG: mu (penalty strength)", min = 0.1, max = 100, value = 1, step = 0.1),
+                                         numericInput("cosgNGenes", "COSG: marker genes per cluster", value = 50, min = 5, max = 500, step = 5),
+                                         tags$h5("COSG = cosine-similarity specificity markers (per-cluster, 1-vs-rest). No p-value; ranked by COSG score. logFC / pct are computed for compatibility.")
+                                       ),
+                                       conditionalPanel(
+                                         condition = "input.findMarkersTest == 'scran'",
+                                         selectInput("scranTestType", "scran: test type", c("Wilcoxon" = "wilcox", "Binomial" = "binom", "t-test" = "t"), selected = "wilcox"),
+                                         tags$h5("scran::findMarkers (pairwise, pval.type='any'). Real p-value / FDR; logFC / pct computed for compatibility.")
+                                       ),
 
                                          sliderInput(inputId = "findMarkersMinPct", label = "Minimum % of expression", min = 0, max = 1, value = 0.25, step = 0.05)%>%
                                            shinyInput_label_embed(
@@ -3730,6 +3746,7 @@ tags$br(),
                                            ),
                                            tags$h5("For pseudoreplicates, this is the rate relative to the maximum rate among the clusters."),
 
+                                         conditionalPanel(condition = "input.findMarkersTest != 'cosg' && input.findMarkersTest != 'scran'",
                                          sliderInput(inputId = "findMarkersLogFC", label = "Avg Log FC threshold", min = 0, max = 3, value = 0.25, step = 0.05)%>%
                                            shinyInput_label_embed(
                                              shiny_iconlink() %>%
@@ -3744,7 +3761,8 @@ tags$br(),
                                                bs_embed_popover(
                                                  title = "Only return markers that have a p-value < slected threshold, or a power > selected threshold (if the test is ROC) :", placement = "bottom"
                                                )
-                                           ),
+                                           )
+                                         ),
                                          actionButton(inputId = "findMarkersConfirm", label = "RUN",class = "btn btn-warning"),
                                          tags$br(),
                                          tags$hr(),

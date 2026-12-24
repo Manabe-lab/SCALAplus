@@ -15239,6 +15239,48 @@ seurat_object <<- densitypath_ee_matlab_exact(seurat_object, d = input$umapOutCo
   })
 
 
+  # Help modal describing each marker-detection test / algorithm
+  observeEvent(input$findMarkersTestHelp, {
+    showModal(modalDialog(
+      title = "Marker detection algorithms / tests",
+      size = "l", easyClose = TRUE, footer = modalButton("Close"),
+      tags$div(
+        tags$p("MARKERS' IDENTIFICATION detects ", tags$strong("per-cluster (1-vs-rest)"),
+               " markers for each cluster. Available methods:"),
+        tags$h5(tags$strong("Seurat FindAllMarkers family (cell-level)")),
+        tags$ul(
+          tags$li(tags$strong("Wilcoxon rank sum test (wilcox):"),
+                  " Non-parametric rank sum test (Mann-Whitney U), 1-vs-rest. Seurat default; fast with the presto backend. Effect size is avg_log2FC."),
+          tags$li(tags$strong("MAST:"),
+                  " Hurdle model (two components: detection and expression level) that handles zero inflation. Covariates such as CDR can be adjusted for (Finak 2015)."),
+          tags$li(tags$strong("Likelihood-ratio test (bimod):"),
+                  " Likelihood-ratio test for single-cell expression (McDavid 2013)."),
+          tags$li(tags$strong("Standard AUC classifier (roc):"),
+                  " Evaluates the classification power of each gene by ROC-AUC (0.5-1). Returns predictive power rather than a p-value."),
+          tags$li(tags$strong("Student's t-test (t):"), " Parametric t-test.")
+        ),
+        tags$h5(tags$strong("Pseudoreplicate family (pseudobulk, DElegate)")),
+        tags$ul(
+          tags$li(tags$strong("Pseudoreplicate-edgeR / -DESeq2 / -limma:"),
+                  " Cells within a cluster are aggregated into pseudoreplicates and then tested with bulk methods (edgeR NB-GLM / DESeq2 / limma-voom). Reduces false positives caused by treating cells as replicates."),
+          tags$li(tags$strong("DESeq2:"), " Negative binomial GLM applied per cell (slow).")
+        ),
+        tags$h5(tags$strong("Specificity-based / Bioconductor")),
+        tags$ul(
+          tags$li(tags$strong("COSG:"),
+                  " Selects markers by a cosine-similarity specificity score (per-cluster, 1-vs-rest). ",
+                  tags$strong("No p-value"), " (ranked by COSG score). Good at separating closely related clusters and at large datasets. For display compatibility, logFC / pct are real values computed with FoldChange."),
+          tags$li(tags$strong("scran findMarkers:"),
+                  " Tests clusters ", tags$strong("pairwise"),
+                  " with the Wilcoxon test and combines the results (Simes method etc.; pval.type='any', Top rank). The effect size is ",
+                  tags$strong("AUC"), ". Robust to unbalanced cluster sizes. Keeps real p-values / FDR.")
+        ),
+        tags$hr(),
+        tags$p(tags$em("Note: COSG has no p-value, so p_val / p_val_adj are NA. The native effect size of scran (wilcox) is AUC, not logFC; keep this in mind when interpreting."))
+      )
+    ))
+  }, ignoreInit = TRUE)
+
   #------------------DEA tab-----------------------------------------------
   observeEvent(input$findMarkersConfirm, {
     session$sendCustomMessage("handler_startLoader", c("DEA1_loader", 10))
@@ -15256,11 +15298,28 @@ seurat_object <<- densitypath_ee_matlab_exact(seurat_object, d = input$umapOutCo
 if (input$findMarkersTest %in% c('edger','deseq','limma')){ #pseuroreplicates
 
 library(DElegate)
+source("Rfunc/marker_identification.R"); patch_delegate_v5()  # SeuratObject v5: slot-> layer in DElegate get_data
 de_res <-  FindAllMarkers2(object = seurat_object, method = input$findMarkersTest,
 	min_rate =as.numeric(input$findMarkersMinPct), min_fc = as.numeric(input$findMarkersLogFC))
 colnames(de_res) <- c('gene','ave_expr','avg_log2FC','stat','p_val','p_val_adj','rate1','rate2', 'cluster', 'feature_rank')
 de_res  <- de_res[(de_res["p_val"]< as.numeric(input$findMarkersPval)),]
 seurat_object@misc$markers <<- de_res
+
+} else if (input$findMarkersTest == 'cosg') {
+
+  source("Rfunc/marker_identification.R")
+  seurat_object@misc$markers <<- run_cosg_markers(
+    seurat_object, assay = DefaultAssay(seurat_object), slot = "data",
+    mu = as.numeric(input$cosgMu),
+    n_genes_user = as.numeric(input$cosgNGenes),
+    expressed_pct = as.numeric(input$findMarkersMinPct))
+
+} else if (input$findMarkersTest == 'scran') {
+
+  source("Rfunc/marker_identification.R")
+  seurat_object@misc$markers <<- run_scran_markers(
+    seurat_object, assay = DefaultAssay(seurat_object), slot = "data",
+    test.type = input$scranTestType)
 
 } else {
         if(markers_logFCBase == "avg_logFC")
@@ -19907,13 +19966,13 @@ observeEvent(input$doubletsATACConfirm, {
         #     {
         #       gene_lists[[i]] <- seurat_object@misc$markers[which(seurat_object@misc$markers$cluster == all_clusters[i] &
         #                                                             seurat_object@misc$markers[, markers_logFCBase] >= as.numeric(input$gProfilerSliderLogFC) &
-        #                                                             seurat_object@misc$markers[, input$gprofilerRadio] < as.numeric(input$gProfilerSliderSignificance)), 'gene']
+        #                                                             (if (input$gprofilerRadio %in% colnames(seurat_object@misc$markers)) seurat_object@misc$markers[, input$gprofilerRadio] < as.numeric(input$gProfilerSliderSignificance) else TRUE)), 'gene']
         #     }
         #     else #down
         #     {
         #       gene_lists[[i]] <- seurat_object@misc$markers[which(seurat_object@misc$markers$cluster == all_clusters[i] &
         #                                                             seurat_object@misc$markers[, markers_logFCBase] <= (as.numeric(input$gProfilerSliderLogFC)*(-1)) &
-        #                                                             seurat_object@misc$markers[, input$gprofilerRadio] < as.numeric(input$gProfilerSliderSignificance)), 'gene']
+        #                                                             (if (input$gprofilerRadio %in% colnames(seurat_object@misc$markers)) seurat_object@misc$markers[, input$gprofilerRadio] < as.numeric(input$gProfilerSliderSignificance) else TRUE)), 'gene']
         #     }
         #   }
         #
@@ -19957,13 +20016,13 @@ observeEvent(input$doubletsATACConfirm, {
           {
             gene_lists[[1]] <- seurat_object@misc$markers[which(seurat_object@misc$markers$cluster == cluster_temp &
                                                                   seurat_object@misc$markers[, markers_logFCBase] >= as.numeric(input$gProfilerSliderLogFC) &
-                                                                  seurat_object@misc$markers[, input$gprofilerRadio] < as.numeric(input$gProfilerSliderSignificance)), 'gene']
+                                                                  (if (input$gprofilerRadio %in% colnames(seurat_object@misc$markers)) seurat_object@misc$markers[, input$gprofilerRadio] < as.numeric(input$gProfilerSliderSignificance) else TRUE)), 'gene']
           }
           else #down
           {
             gene_lists[[1]] <- seurat_object@misc$markers[which(seurat_object@misc$markers$cluster == cluster_temp &
                                                                   seurat_object@misc$markers[, markers_logFCBase] <= (as.numeric(input$gProfilerSliderLogFC)*(-1)) &
-                                                                  seurat_object@misc$markers[, input$gprofilerRadio] < as.numeric(input$gProfilerSliderSignificance)), 'gene']
+                                                                  (if (input$gprofilerRadio %in% colnames(seurat_object@misc$markers)) seurat_object@misc$markers[, input$gprofilerRadio] < as.numeric(input$gProfilerSliderSignificance) else TRUE)), 'gene']
           }
           session$sendCustomMessage("handler_startLoader", c("gprof1_loader", 60))
 
@@ -20018,13 +20077,13 @@ observeEvent(input$sendToFlame, {
       {
         temp_df <- seurat_object@misc$markers[which(seurat_object@misc$markers$cluster %in% cluster_temp &
                                                               seurat_object@misc$markers[, markers_logFCBase] >= as.numeric(input$gProfilerSliderLogFC) &
-                                                              seurat_object@misc$markers[, input$gprofilerRadio] < as.numeric(input$gProfilerSliderSignificance)), c('gene', 'cluster')]
+                                                              (if (input$gprofilerRadio %in% colnames(seurat_object@misc$markers)) seurat_object@misc$markers[, input$gprofilerRadio] < as.numeric(input$gProfilerSliderSignificance) else TRUE)), c('gene', 'cluster')]
       }
       else #down
       {
         temp_df <- seurat_object@misc$markers[which(seurat_object@misc$markers$cluster %in% cluster_temp &
                                                               seurat_object@misc$markers[, markers_logFCBase] <= (as.numeric(input$gProfilerSliderLogFC)*(-1)) &
-                                                              seurat_object@misc$markers[, input$gprofilerRadio] < as.numeric(input$gProfilerSliderSignificance)), c('gene', 'cluster')]
+                                                              (if (input$gprofilerRadio %in% colnames(seurat_object@misc$markers)) seurat_object@misc$markers[, input$gprofilerRadio] < as.numeric(input$gProfilerSliderSignificance) else TRUE)), c('gene', 'cluster')]
       }
 
       gene_lists <- split(temp_df[, 'gene'] , f = temp_df$cluster)
