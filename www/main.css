@@ -436,33 +436,6 @@ body.warm-theme .sidebar-reopen-toggle:hover {
 }
 
 /* SCALA+ logo (Ariadne's thread) */
-.help-brand {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  margin: 10px 10px 15px 10px;
-}
-
-.help-brand img {
-  width: 96px;
-  height: 96px;
-  flex-shrink: 0;
-}
-
-.help-brand-name {
-  font-size: 24px;
-  font-weight: 600;
-  color: #34495e;
-}
-
-.help-brand p {
-  font-size: 13px;
-  font-style: italic;
-  color: #5d6d7e;
-  max-width: 720px;
-  margin: 4px 0 0 0;
-}
-
 .about-logo {
   float: right;
   width: 300px;
