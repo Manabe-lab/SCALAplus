@@ -14,6 +14,11 @@ ui <- dashboardPage(
     # Toggle button at the top of sidebar
     tags$div(
       class = "sidebar-toggle-container",
+      tags$div(
+        class = "sidebar-brand",
+        tags$img(src = "images/scalaplus_icon.png", alt = "SCALA+ logo"),
+        tags$span("SCALA+")
+      ),
       tags$a(
         href = "javascript:void(0)",
         class = "sidebar-toggle-btn",
@@ -5901,6 +5906,12 @@ tabPanel("Spatial subsetting", fluidRow(
 
                               <hr>
                               <h2 class=sub_title> About SCALA+ </h2>
+                              <div class='about-logo'>
+                              <img src='images/scalaplus_ariadne.png' alt='SCALA+ logo: Ariadne, the mirror and the golden thread'>
+                              <p>The SCALA+ logo is inspired by Ariadne, whose thread guided Theseus out of the
+                              Labyrinth in Greek mythology. The golden thread symbolizes cellular differentiation
+                              trajectories, while the mirror represents a window into the hidden world of cells.</p>
+                              </div>
                               <p style='font-size:15px'>
                               SCALA+ is a modified and extended version of SCALA (modified since 2023) with
                               significant additional analytical capabilities and full Seurat v5 compatibility.

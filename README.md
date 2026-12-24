@@ -1,10 +1,12 @@
 <div align="center">
-<img src="SCALAplus_logo.png" alt="SCALA+ Logo" width="300">
+<img src="www/images/scalaplus_ariadne.png" alt="SCALA+ logo: Ariadne, the mirror and the golden thread" width="320">
 </div>
 
 # SCALA+
 
 A modified and extended version of [SCALA](https://github.com/PavlopoulosLab/SCALA) for multimodal analysis of single cell next generation sequencing data, with full Seurat v5 compatibility and significant additional analytical capabilities (modified since 2023).
+
+> **About the logo** — The SCALA+ logo is inspired by Ariadne, whose thread guided Theseus out of the Labyrinth in Greek mythology. The golden thread symbolizes cellular differentiation trajectories, while the mirror represents a window into the hidden world of cells.
 
 ## About
 
