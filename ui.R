@@ -86,6 +86,8 @@ ui <- dashboardPage(
                         "ANALYSIS", class = "menu_item_div"), tabName = "grn", icon = icon("network-wired")),
       menuItem(text = "TRACKS", tabName = "visualizeTracks", icon = icon("compact-disc")),
       tags$hr(),
+      menuItem(text = "CYTOMETRY", tabName = "cytometry", icon = icon("microscope")),
+      tags$hr(),
       menuItem(text = "Help", tabName = "help", icon = icon("question")),
       menuItem(text = "About", tabName = "about", icon = icon("info"))
     )
@@ -2623,7 +2625,12 @@ tabsetPanel(
                           "Louvain with multilevel refinement" = 2, "SLM" = 3, "Leiden" = 4), selected = 4 ),
                        tags$h5("Seurat's default is Louvain. Leiden ensures that all nodes within a cluster are connected."),
                        numericInput(inputId = "snnK", label = "Number of neighbours for each cell [k]:", min = 1, max = 200, value = 20, step = 1),
-                       sliderInput(inputId = "snnPCs", label = "Number of principal components to use :", min = 5, max = 50, value = 30, step = 1),
+                       checkboxInput("useFeaturesDirect_cluster", label = "Use features directly (skip PCA reduction)",
+                                     value = FALSE, width = NULL),
+                       conditionalPanel(
+                         condition = "!input.useFeaturesDirect_cluster",
+                         sliderInput(inputId = "snnPCs", label = "Number of principal components to use :", min = 5, max = 50, value = 30, step = 1)
+                       ),
 
                       # FindNeighbors options
                       checkboxInput("showFindNeighborsOpt", "FindNeighbors options", value = FALSE),
@@ -2667,7 +2674,10 @@ tabsetPanel(
                        tags$h4("Option:"),
                        tags$h5("Clusters are calculated on the reduction below."),
              #        selectInput(inputId = "utilitiesActiveAssay2", label = "Choose assay:",  c("assay" = "RNA") ),
-                       selectInput(inputId = "utilitiesActiveReduction", label = "Choose reduction:",  c("reduction" = "pca") ),
+                       conditionalPanel(
+                         condition = "!input.useFeaturesDirect_cluster",
+                         selectInput(inputId = "utilitiesActiveReduction", label = "Choose reduction:",  c("reduction" = "pca") )
+                       ),
               #        tags$h5('eg, assay:RNA=reduction:RNA-pca, SCT=SCT-pca, RNA=RNA-mnn, SCT=SCT-mnn'),
                     #   actionButton(inputId = "changeReductionConfirm", label = "Change active reduction",class = "btn btn-info"),
                         tags$br(),
@@ -2816,9 +2826,20 @@ tabsetPanel(
                          tags$h3("Calculate reduction"),
                        conditionalPanel(
                                 condition = "input.reductionMethod != 'umapRunPhate'",
-                           selectInput(inputId = "utilitiesActiveReduction2", label = "Choose reduction for calc UMAP etc:",  c("reduction" = "RNA.pca") ),
-                           sliderInput(inputId = "umapPCs", label = "Number of principal components to use :", min = 1, max = 50, value = 30, step = 1),
-                           checkboxInput("useAllDims", label= "Use all dimensions to calculate?", value = FALSE, width = NULL)
+                           checkboxInput("useFeaturesDirect", label = "Use features directly (skip PCA reduction)",
+                                         value = FALSE, width = NULL) %>%
+                             shinyInput_label_embed(
+                               shiny_iconlink() %>%
+                                 bs_embed_popover(
+                                   title = "Computes directly from scale.data without going through PCA. Use for data with few parameters, such as cytometry data.", placement = "right"
+                                 )
+                             ),
+                           conditionalPanel(
+                             condition = "!input.useFeaturesDirect",
+                             selectInput(inputId = "utilitiesActiveReduction2", label = "Choose reduction for calc UMAP etc:",  c("reduction" = "RNA.pca") ),
+                             sliderInput(inputId = "umapPCs", label = "Number of principal components to use :", min = 1, max = 50, value = 30, step = 1),
+                             checkboxInput("useAllDims", label= "Use all dimensions to calculate?", value = FALSE, width = NULL)
+                           )
                         ),
                          sliderInput(inputId = "umapOutComponents", label = "Number of dimensions to calculate:", min = 2, max = 50, value = 2, step = 1)%>%
                            shinyInput_label_embed(
@@ -2909,6 +2930,23 @@ tabsetPanel(
                                 )
                     )),
 
+
+                    conditionalPanel(
+                                condition = "input.reductionMethod == 'umapRunTsne'",
+                                checkboxInput("optSNE", label = "Use opt-SNE (auto learning rate)", value = FALSE) %>%
+                                  shinyInput_label_embed(
+                                    shiny_iconlink() %>%
+                                      bs_embed_popover(
+                                        title = "opt-SNE (Belkina et al. 2019): sets the learning rate to N/12 automatically, which gives stable embeddings for large datasets. Calls Rtsne directly.",
+                                        placement = "left"
+                                      )
+                                  ),
+                                conditionalPanel(
+                                  condition = "input.optSNE",
+                                  numericInput("tsnePerplexity", "Perplexity:", value = 30, min = 5, max = 200, step = 5),
+                                  numericInput("tsneMaxIter", "Max iterations:", value = 1000, min = 250, max = 5000, step = 250)
+                                )
+                    ),
 
                        conditionalPanel(
                                 condition = "input.reductionMethod == 'umapRunPhate'",
@@ -5584,6 +5622,416 @@ tabPanel("Spatial subsetting", fluidRow(
 
 
 )),
+
+
+
+      #---------------------------------CYTOMETRY------------------------------------
+      tabItem(tabName = "cytometry",
+              fluidRow(
+                column(12,
+                       tabsetPanel(id = "cytometryTabs", type = "tabs",
+
+                         # Tab 1: Upload
+                         tabPanel("1. Upload",
+                                  br(),
+                                  tags$h3("Cytometry Data Upload"),
+                                  tags$p("Upload CSV/TSV files exported from FlowJo or similar software."),
+                                  tags$p("Rows = cells, columns = parameters (fluorescence markers, FSC, SSC, morphology features, etc.)"),
+                                  tags$hr(),
+                                  fluidRow(
+                                    column(4,
+                                           fileInput("cytoFile", "Choose CSV/TSV file(s):",
+                                                     accept = c(".csv", ".tsv", ".txt"),
+                                                     multiple = TRUE),
+                                           tags$p(tags$small(
+                                             "Selecting several files creates one merged Seurat object ",
+                                             "(the first file initializes the object; the remaining files are merged automatically)."
+                                           )),
+                                           radioButtons("cytoSep", "Delimiter:",
+                                                        choices = c("Comma (CSV)" = ",",
+                                                                    "Tab (TSV)" = "\t"),
+                                                        selected = ","),
+                                           textInput("cytoAssayName", "Assay name:", value = "FACS"),
+                                           actionButton("cytoUpload", "Create Seurat Object", class = "btn btn-warning"),
+                                           tags$hr(),
+                                           tags$h4("Merge additional samples"),
+                                           shinyjs::hidden(div(id = "cytoMergeSection",
+                                             tags$p("Merge additional samples acquired with the same panel."),
+                                             fileInput("cytoMergeFile", "Additional CSV/TSV files:",
+                                                       accept = c(".csv", ".tsv", ".txt"),
+                                                       multiple = TRUE),
+                                             actionButton("cytoMergeUpload", "Merge into existing object",
+                                                          class = "btn btn-success")
+                                           ))
+                                    ),
+                                    column(8,
+                                           tags$h4("Data preview:"),
+                                           verbatimTextOutput("cytoPreview"),
+                                           verbatimTextOutput("cytoUploadStatus"),
+                                           tags$hr(),
+                                           tags$h4("Parameter classification:"),
+                                           DT::dataTableOutput("cytoClassificationTable"),
+                                           tags$hr(),
+                                           verbatimTextOutput("cytoSampleInfo"),
+                                           verbatimTextOutput("cytoMergeStatus")
+                                    )
+                                  )
+                         ),
+
+                         # Tab 2: Transform
+                         tabPanel("2. Transform",
+                                  br(),
+                                  tags$h3("Parameter Transformation"),
+                                  tags$p("Choose a transformation suited to each type of parameter."),
+                                  tags$ul(
+                                    tags$li(tags$b("Fluorescence intensity:"), " arcsinh(x / cofactor) recommended (cofactor: spectral 6000 / conventional 150 / CyTOF 5)"),
+                                    tags$li(tags$b("FSC/SSC:"), " log or arcsinh"),
+                                    tags$li(tags$b("Morphology (size-like):"), " log or none"),
+                                    tags$li(tags$b("Morphology (ratio-like, 0-1):"), " none")
+                                  ),
+                                  tags$hr(),
+                                  fluidRow(
+                                    column(4,
+                                           radioButtons("cytoCofactorPreset", "Data type (cofactor for arcsinh):",
+                                                        choices = c("Spectral flow cytometry, e.g. FACSDiscover S8 / Aurora (cofactor = 6000)" = "6000",
+                                                                    "Conventional flow cytometry (cofactor = 150)" = "150",
+                                                                    "CyTOF / Mass cytometry (cofactor = 5)" = "5"),
+                                                        selected = "6000"),
+                                           tags$p(style = "font-size: 12px; color: #666;",
+                                                  "Values recommended by cyCombine (Pedersen et al. 2022, Nat Commun): 6000 for spectral cytometers (e.g. S8), 150 for conventional cytometers, 5 for CyTOF. ",
+                                                  "The value for each parameter can be changed in the Cofactor column of the table on the right."),
+                                           tags$hr(),
+                                           tags$h4("Distribution analysis"),
+                                           tags$p("Suggests a transformation from the data distribution (skewness, negative values, range)."),
+                                           actionButton("cytoAnalyzeDistributions",
+                                                        "Analyze distributions", class = "btn btn-default"),
+                                           actionButton("cytoApplyDistSuggestions",
+                                                        "Apply suggestions", class = "btn btn-info"),
+                                           verbatimTextOutput("cytoDistStatus"),
+                                           tags$hr(),
+                                           actionButton("cytoRunTransform", "Run Transform",
+                                                        class = "btn btn-warning")
+                                    ),
+                                    column(8,
+                                           tags$h4("Per-parameter transformation:"),
+                                           tags$p("The Category / Transform / Cofactor / Include columns are editable. ",
+                                                  "Parameters with Include = FALSE are excluded from the analysis."),
+                                           DT::dataTableOutput("cytoTransformTable"),
+                                           verbatimTextOutput("cytoTransformStatus")
+                                    )
+                                  )
+                         ),
+
+                         # Tab 3: Feature Selection & Scaling
+                         tabPanel("3. Feature Selection & Scaling",
+                                  br(),
+                                  tags$h3("Feature Selection & Scaling"),
+                                  tags$p("Select the parameters to analyze and standardize them (z-score)."),
+                                  tags$p(tags$small("The default is ", tags$b("Robust z-score (median/MAD) + clip 5"),
+                                                    " (to avoid losing information for heavy-tailed cytometry markers). ",
+                                                    "Exclude parameters that are not needed, such as Time and FSC-W.")),
+                                  tags$hr(),
+                                  fluidRow(
+                                    column(4,
+                                           actionButton("cytoSelectAll", "Select All", class = "btn btn-info"),
+                                           actionButton("cytoDeselectAll", "Deselect All", class = "btn btn-default"),
+                                           tags$hr(),
+                                           tags$h4("Auto-select by variability:"),
+                                           numericInput("cytoTopNVar", "Top N features:", value = 20, min = 2, max = 200, step = 1),
+                                           radioButtons("cytoVarMetric", "Metric:",
+                                                        choices = c("Dip test (multimodality)" = "dip",
+                                                                    "CV (coefficient of variation)" = "cv",
+                                                                    "MAD (median absolute deviation)" = "mad",
+                                                                    "Variance" = "var"),
+                                                        selected = "dip", inline = FALSE),
+                                           checkboxInput("cytoBalanceCategories",
+                                                         "Balance by category (keep all markers)",
+                                                         value = TRUE),
+                                           tags$p(tags$small(
+                                             "ON (recommended): all fluorescence markers are always selected regardless of ranking + ",
+                                             "top-3 scatter + the rest chosen from morphology by the metric. ",
+                                             tags$br(),
+                                             "OFF: global ranking of all features by the metric (morphology tends to dominate)."
+                                           )),
+                                           checkboxInput("cytoSkipQualityFlagged",
+                                                         "Exclude features with a Quality_flag",
+                                                         value = TRUE),
+                                           tags$p(tags$small(
+                                             "ON (recommended): features flagged in Tab 2 (zero_spike/saturated/edge_spike/low_dynamic_range) ",
+                                             "are removed from the Top N candidates. This keeps technical bimodality (e.g. imaging failure) from dominating the dip ranking. ",
+                                             tags$br(),
+                                             "OFF: all features are ranked."
+                                           )),
+                                           actionButton("cytoSelectTopVar", "Select top N", class = "btn btn-success"),
+                                           tags$hr(),
+                                           tags$h4("Presets:"),
+                                           actionButton("cytoPresetFluor", "Fluorescence only", class = "btn btn-default btn-sm"),
+                                           actionButton("cytoPresetMorphCore", "Morphology core", class = "btn btn-default btn-sm"),
+                                           actionButton("cytoPresetMorphScatter", "Morphology + scatter", class = "btn btn-default btn-sm"),
+                                           actionButton("cytoPresetAll", "All included", class = "btn btn-default btn-sm"),
+                                           tags$hr(),
+                                           tags$h4("Scaling:"),
+                                           radioButtons("cytoScaleMethod", "Method:",
+                                                        choices = c("Robust z-score (median / MAD) — recommended" = "robust_mad",
+                                                                    "Robust z-score (median / IQR)"               = "robust_iqr",
+                                                                    "Standard z-score (Seurat ScaleData)"         = "standard"),
+                                                        selected = "robust_mad", inline = FALSE),
+                                           numericInput("cytoScaleMax", "Clip |z| at:",
+                                                        value = 5, min = 1, max = 50, step = 1),
+                                           checkboxInput("cytoBlockWeight",
+                                                         "Block weighting (feature / sqrt(N_block))",
+                                                         value = FALSE),
+                                           tags$style(HTML("
+                                             summary.cyto-guide-summary { list-style: none; cursor: pointer; }
+                                             summary.cyto-guide-summary::-webkit-details-marker { display: none; }
+                                             summary.cyto-guide-summary::before {
+                                               content: '\\25B6';
+                                               display: inline-block;
+                                               margin-right: 8px;
+                                               transition: transform 0.15s ease;
+                                               color: #3c8dbc;
+                                             }
+                                             details[open] > summary.cyto-guide-summary::before {
+                                               transform: rotate(90deg);
+                                             }
+                                           ")),
+                                           tags$details(
+                                             style = "margin: 10px 0;",
+                                             tags$summary(
+                                               class = "cyto-guide-summary",
+                                               style = paste(
+                                                 "padding: 6px 10px;",
+                                                 "background: #e8f4f8;",
+                                                 "border: 1px solid #b8d8e8;",
+                                                 "border-left: 4px solid #3c8dbc;",
+                                                 "border-radius: 4px;",
+                                                 "font-weight: bold;",
+                                                 "user-select: none;",
+                                                 sep = " "),
+                                               "Recommended settings by workflow"
+                                             ),
+                                             HTML(paste0(
+                                               '<table style="font-size:11px; border-collapse:collapse; margin-top:6px;">',
+                                               '<thead><tr style="background:#f0f4f8;">',
+                                               '<th style="padding:4px 6px; border:1px solid #ccc; text-align:left;">Workflow</th>',
+                                               '<th style="padding:4px 6px; border:1px solid #ccc;">Scaling</th>',
+                                               '<th style="padding:4px 6px; border:1px solid #ccc;">Block</th>',
+                                               '<th style="padding:4px 6px; border:1px solid #ccc;">Clip</th>',
+                                               '</tr></thead><tbody>',
+                                               '<tr><td style="padding:4px 6px; border:1px solid #ccc;">Marker-centred (Fluorescence only)</td>',
+                                                   '<td style="padding:4px 6px; border:1px solid #ccc; text-align:center;">🟢 MAD</td>',
+                                                   '<td style="padding:4px 6px; border:1px solid #ccc; text-align:center;">OFF</td>',
+                                                   '<td style="padding:4px 6px; border:1px solid #ccc; text-align:center;">5–6</td></tr>',
+                                               '<tr><td style="padding:4px 6px; border:1px solid #ccc;">Markers + scatter (+scatter)</td>',
+                                                   '<td style="padding:4px 6px; border:1px solid #ccc; text-align:center;">🟢 MAD</td>',
+                                                   '<td style="padding:4px 6px; border:1px solid #ccc; text-align:center;">OFF</td>',
+                                                   '<td style="padding:4px 6px; border:1px solid #ccc; text-align:center;">5–6</td></tr>',
+                                               '<tr><td style="padding:4px 6px; border:1px solid #ccc;"><b>Everything (All included) — with morphology</b></td>',
+                                                   '<td style="padding:4px 6px; border:1px solid #ccc; text-align:center;">🟢 MAD</td>',
+                                                   '<td style="padding:4px 6px; border:1px solid #ccc; text-align:center;"><b>🟢 ON</b></td>',
+                                                   '<td style="padding:4px 6px; border:1px solid #ccc; text-align:center;">5–6</td></tr>',
+                                               '<tr><td style="padding:4px 6px; border:1px solid #ccc;">Morphology only (Morphology core)</td>',
+                                                   '<td style="padding:4px 6px; border:1px solid #ccc; text-align:center;">🟡 MAD or Std</td>',
+                                                   '<td style="padding:4px 6px; border:1px solid #ccc; text-align:center;">OFF</td>',
+                                                   '<td style="padding:4px 6px; border:1px solid #ccc; text-align:center;">5–10</td></tr>',
+                                               '<tr><td style="padding:4px 6px; border:1px solid #ccc;">Seurat-compatible (for reproducibility)</td>',
+                                                   '<td style="padding:4px 6px; border:1px solid #ccc; text-align:center;">Standard</td>',
+                                                   '<td style="padding:4px 6px; border:1px solid #ccc; text-align:center;">OFF</td>',
+                                                   '<td style="padding:4px 6px; border:1px solid #ccc; text-align:center;">10</td></tr>',
+                                               '</tbody></table>',
+                                               '<p style="font-size:11px; color:#555; margin-top:6px;">',
+                                               '<b>Block</b> = equalizes the three groups: marker (fluorescence) / scatter / morphology. ',
+                                               'Recommended ON when morphology features far outnumber markers (e.g. 51 vs 8).',
+                                               '</p>'
+                                             ))
+                                           ),
+                                           actionButton("cytoRunScale", "Run Scaling",
+                                                        class = "btn btn-warning"),
+                                           verbatimTextOutput("cytoScaleStatus")
+                                    ),
+                                    column(8,
+                                           tags$h4("Select parameters for analysis:"),
+                                           plotOutput("cytoVariancePlot", height = "250px"),
+                                           tags$details(
+                                             open = NA,  # open by default
+                                             tags$summary(
+                                               style = "cursor: pointer; padding: 4px 8px; background: #f5f5f5; border-radius: 3px; user-select: none;",
+                                               tags$b("Distribution of the selected features (histogram)")
+                                             ),
+                                             plotOutput("cytoSelectedDist", height = "500px")
+                                           ),
+                                           checkboxGroupInput("cytoFeatures", label = NULL, choices = ""),
+                                           verbatimTextOutput("cytoScaleSummary")
+                                    )
+                                  )
+                         ),
+
+                         # Tab 4: PCA (optional)
+                         tabPanel("4. PCA (optional)",
+                                  br(),
+                                  tags$h3("PCA (optional)"),
+                                  tags$p("With few parameters (about 30 or fewer) you can skip PCA and use"),
+                                  tags$p("'Use features directly' in the Clustering / UMAP tabs."),
+                                  tags$p(tags$small("PCA is computed after centring scale.data to mean 0 for each feature ",
+                                                    "(a robust z-score has median 0 but not necessarily mean 0).")),
+                                  tags$hr(),
+                                  fluidRow(
+                                    column(4,
+                                           checkboxInput("cytoRunPCAcheck", "Run PCA?", value = TRUE),
+                                           conditionalPanel(
+                                             condition = "input.cytoRunPCAcheck",
+                                             numericInput("cytoNPCs", "Number of PCs:",
+                                                          value = 20, min = 2, max = 100, step = 1)
+                                           ),
+                                           actionButton("cytoRunPCA", "Run PCA", class = "btn btn-warning"),
+                                           verbatimTextOutput("cytoPCAStatus")
+                                    ),
+                                    column(8,
+                                           tags$h4("Results:"),
+                                           plotOutput("cytoElbowPlot", height = "400px"),
+                                           verbatimTextOutput("cytoPCASummary")
+                                    )
+                                  ),
+                                  tags$hr(),
+                                  tags$h4("Next steps:"),
+                                  tags$ul(
+                                    tags$li("After PCA: choose reduction = 'FACS.pca' in the Clustering tab"),
+                                    tags$li("Skipping PCA: tick 'Use features directly' in the Clustering tab"),
+                                    tags$li("UMAP etc.: make the same choice in the Calculate reduction tab")
+                                  )
+                         ),
+
+                         # Tab 5: FlowSOM
+                         tabPanel("5. FlowSOM",
+                                  br(),
+                                  tags$h3("FlowSOM Clustering"),
+                                  tags$p("Self-Organizing Map + metaclustering + Minimum Spanning Tree"),
+                                  tags$hr(),
+                                  fluidRow(
+                                    column(4,
+                                           tags$h4("Parameters"),
+                                           numericInput("flowsomXdim", "SOM grid X:", value = 10, min = 3, max = 20, step = 1),
+                                           numericInput("flowsomYdim", "SOM grid Y:", value = 10, min = 3, max = 20, step = 1),
+                                           radioButtons("flowsomInputLayer",
+                                                        "Input layer:",
+                                                        choices = c(
+                                                          "scale.data (reflects Robust MAD / Block weighting — recommended)" = "scale.data",
+                                                          "data (transformed MFI values, FlowSOM standard)"            = "data"
+                                                        ),
+                                                        selected = "scale.data", inline = FALSE),
+                                           conditionalPanel(
+                                             condition = "input.flowsomInputLayer == 'data'",
+                                             checkboxInput("flowsomScale", "Scale data (z-score before SOM)", value = TRUE)
+                                           ),
+                                           checkboxInput("flowsomAutoK", "Auto-detect optimal K", value = FALSE),
+                                           conditionalPanel(
+                                             condition = "!input.flowsomAutoK",
+                                             numericInput("flowsomNClusters", "Number of metaclusters:",
+                                                          value = 15, min = 2, max = 50, step = 1)
+                                           ),
+                                           conditionalPanel(
+                                             condition = "input.flowsomAutoK",
+                                             numericInput("flowsomMaxMeta", "Max metaclusters to test:",
+                                                          value = 30, min = 5, max = 50, step = 1)
+                                           ),
+                                           numericInput("flowsomSeed", "Random seed:", value = 42, min = 1, max = 9999),
+                                           tags$hr(),
+                                           tags$details(
+                                             tags$summary(tags$b("Guide: choosing K")),
+                                             tags$p("Recommended: over-cluster (K=20-30), then merge similar clusters based on heatmap."),
+                                             tags$p(tags$b("Typical K by panel size:")),
+                                             tags$ul(
+                                               tags$li("Small panel (5-10 markers): K = 8-15"),
+                                               tags$li("Medium panel (10-20 markers): K = 15-25"),
+                                               tags$li("Large panel (20-40+ markers): K = 20-40")
+                                             ),
+                                             tags$p(tags$b("Expected cell types (reference):")),
+                                             tags$ul(
+                                               tags$li("PBMC: 10-15 (T, B, NK, Mono, DC, etc.)"),
+                                               tags$li("Tumor microenvironment: 15-25"),
+                                               tags$li("Bone marrow: 20-30"),
+                                               tags$li("Whole blood: 15-20")
+                                             ),
+                                             tags$p("Ref: Nowicka et al. F1000Research 2017; Weber & Robinson, Cytometry A 2016")
+                                           ),
+                                           tags$hr(),
+                                           actionButton("flowsomRun", "Run FlowSOM", class = "btn btn-warning"),
+                                           br(), br(),
+                                           verbatimTextOutput("flowsomStatus")
+                                    ),
+                                    column(8,
+                                           tags$h4("Results"),
+                                           plotOutput("flowsomTreePlot", height = "500px"),
+                                           tags$hr(),
+                                           tags$h4("Metacluster × Marker Heatmap (with merge)"),
+                                           fluidRow(
+                                             column(6,
+                                               sliderInput("flowsomMergeHeight", "Dendrogram cut height:",
+                                                           min = 0, max = 10, value = 0, step = 0.1)
+                                             ),
+                                             column(3,
+                                               tags$br(),
+                                               verbatimTextOutput("flowsomMergeInfo")
+                                             ),
+                                             column(3,
+                                               tags$br(),
+                                               actionButton("flowsomApplyMerge", "Apply merge", class = "btn btn-success btn-sm")
+                                             )
+                                           ),
+                                           plotOutput("flowsomHeatmap", height = "400px"),
+                                           tags$hr(),
+                                           tags$h4("Per-marker MST"),
+                                           selectInput("flowsomMarkerSelect", "Select marker:", choices = NULL),
+                                           plotOutput("flowsomMarkerPlot", height = "400px"),
+                                           tags$hr(),
+                                           plotOutput("flowsomStarPlot", height = "500px"),
+                                           tags$hr(),
+                                           verbatimTextOutput("flowsomSummary")
+                                    )
+                                  )
+                         ),
+                         # Tab 6: EmbedSOM
+                         tabPanel("6. EmbedSOM",
+                                  br(),
+                                  tags$h3("EmbedSOM — FlowSOM-aware 2D embedding"),
+                                  tags$p("2D embedding based on the FlowSOM SOM topology."),
+                                  tags$p("Unlike UMAP, FlowSOM clusters appear contiguous in the 2D map."),
+                                  tags$hr(),
+                                  fluidRow(
+                                    column(4,
+                                           tags$h4("Parameters"),
+                                           numericInput("embedsomSmooth", "Smooth (k neighbors):", value = 0, min = 0, max = 20, step = 1),
+                                           numericInput("embedsomAdjust", "Adjust (spread):", value = 1, min = 0.1, max = 5, step = 0.1),
+                                           tags$hr(),
+                                           actionButton("embedsomRun", "Run EmbedSOM", class = "btn btn-warning"),
+                                           br(), br(),
+                                           verbatimTextOutput("embedsomStatus"),
+                                           tags$hr(),
+                                           tags$details(
+                                             tags$summary(tags$b("About EmbedSOM")),
+                                             tags$p("EmbedSOM uses the SOM grid topology as a scaffold for 2D embedding."),
+                                             tags$p("Unlike UMAP (kNN-graph based), EmbedSOM preserves FlowSOM cluster structure."),
+                                             tags$p("Ref: Kratochvíl et al. F1000Research 2019")
+                                           )
+                                    ),
+                                    column(8,
+                                           tags$h4("EmbedSOM plot"),
+                                           selectInput("embedsomColorBy", "Color by:", choices = NULL),
+                                           plotOutput("embedsomPlot", height = "600px"),
+                                           fluidRow(
+                                             column(3, numericInput("embedsomW", "Width:", value = 700, min = 300, max = 1500, step = 50)),
+                                             column(3, numericInput("embedsomH", "Height:", value = 600, min = 300, max = 1500, step = 50)),
+                                             column(3, numericInput("embedsomPtSize", "Point size:", value = 0.5, min = 0.1, max = 5, step = 0.1))
+                                           ),
+                                           downloadButton("embedsomDownloadPNG", "Download PNG"),
+                                           downloadButton("embedsomDownloadPDF", "Download PDF")
+                                    )
+                                  )
+                         )
+                       ) # tabsetPanel
+                )
+              )
+      ),
 
 
 

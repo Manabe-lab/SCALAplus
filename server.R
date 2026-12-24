@@ -98,7 +98,7 @@ options(RCurlOptions = list(timeout = 0,
 #  options(shiny.maxRequestSize=4*1024^3) #500 MB
   session$sendCustomMessage("handler_disableTabs", "sidebarMenu") # disable all tab panels (except Data Input) until files are uploaded
 
-  session$sendCustomMessage("handler_enableTabs", c("sidebarMenu", " FILE", " GENE REGULATORY NETWORK\nANALYSIS")) #enable GRN tab only for RNA
+  session$sendCustomMessage("handler_enableTabs", c("sidebarMenu", " FILE", " GENE REGULATORY NETWORK\nANALYSIS", " CYTOMETRY")) #enable GRN tab only for RNA + CYTOMETRY
   hideTab(inputId="grnTabPanel", target="scATAC-seq", session = session)
 
   hideAllLoaders() # helper function (in global.R) that initially hides all loaders (TODO: needs to be executed while switching form RNA to ATAC)
@@ -336,6 +336,8 @@ initializeAfterDataLoad <- function(organism = "mouse") {
   # Important: Reset init_seurat_object-related variables
   init_seurat_object_pass <<- 0
   init_seurat_object <<- NULL  # Explicitly set to NULL
+  flowsom_result <<- NULL
+  flowsom_mc_medians <<- NULL
 
   # Integration counters
   harmonyintegrationCount <<- 0
@@ -13452,31 +13454,47 @@ DefaultAssay(seurat_object) <<- utilitiesActiveAssay2
     })
 
 
-# Get the actually available number of dimensions
-max_dims <- ncol(seurat_object@reductions[[input$utilitiesActiveReduction]]@cell.embeddings)
+# Get the actually available number of dimensions (skipped in features-direct mode)
+actual_dims <- as.numeric(snn_dims)
+if (!isTRUE(input$useFeaturesDirect_cluster)) {
+  active_reduc <- input$utilitiesActiveReduction
+  if (is.null(active_reduc) || !(active_reduc %in% names(seurat_object@reductions))) {
+    showNotification("No reduction available. Please run PCA or use 'features direct' mode first.", type = "error", duration = 10)
+    return()
+  }
+  max_dims <- ncol(seurat_object@reductions[[active_reduc]]@cell.embeddings)
 
-if (as.numeric(snn_dims) > max_dims) {showNotification(paste0("The dimension set is larger than the existing dimensions. Dim for calc is set to ", max_dims), type="error") }
+  if (as.numeric(snn_dims) > max_dims) {
+    showNotification(paste0("The dimension set (", snn_dims, ") is larger than available dimensions (", max_dims, "). Using ", max_dims, "."), type="warning", duration = 15)
+    updateSliderInput(session, "snnPCs", value = max_dims)
+    updatePCs_selection(max_dims)
+  }
+  actual_dims <- min(as.numeric(snn_dims), max_dims)
+}
 
-# Use the smaller of snn_dims and the actual maximum number of dimensions
-actual_dims <- min(as.numeric(snn_dims), max_dims)
 
         # Seurat v5: Fix cell order in reductions to match main object
         # This is required because Seurat v5 has strict validation
+        # Skip when using features-direct (reduction created in FindNeighbors block below)
         reduction_name <- input$utilitiesActiveReduction
-        obj_cells <- colnames(seurat_object)
-        red_cells <- rownames(seurat_object@reductions[[reduction_name]]@cell.embeddings)
+        if (!isTRUE(input$useFeaturesDirect_cluster) &&
+            !is.null(reduction_name) &&
+            reduction_name %in% names(seurat_object@reductions)) {
+          obj_cells <- colnames(seurat_object)
+          red_cells <- rownames(seurat_object@reductions[[reduction_name]]@cell.embeddings)
 
-        if (!identical(obj_cells, red_cells)) {
-          print(paste("Fixing cell order in reduction:", reduction_name))
-          # Check if all cells exist
-          if (all(obj_cells %in% red_cells)) {
-            # Reorder reduction embeddings to match object cell order
-            seurat_object@reductions[[reduction_name]]@cell.embeddings <<-
-              seurat_object@reductions[[reduction_name]]@cell.embeddings[obj_cells, , drop = FALSE]
-            print("Cell order fixed successfully")
-          } else {
-            missing_cells <- setdiff(obj_cells, red_cells)
-            showNotification(paste("Warning: Some cells missing in reduction:", length(missing_cells), "cells"), type = "warning")
+          if (!identical(obj_cells, red_cells)) {
+            print(paste("Fixing cell order in reduction:", reduction_name))
+            # Check if all cells exist
+            if (all(obj_cells %in% red_cells)) {
+              # Reorder reduction embeddings to match object cell order
+              seurat_object@reductions[[reduction_name]]@cell.embeddings <<-
+                seurat_object@reductions[[reduction_name]]@cell.embeddings[obj_cells, , drop = FALSE]
+              print("Cell order fixed successfully")
+            } else {
+              missing_cells <- setdiff(obj_cells, red_cells)
+              showNotification(paste("Warning: Some cells missing in reduction:", length(missing_cells), "cells"), type = "warning")
+            }
           }
         }
 
@@ -13487,7 +13505,27 @@ actual_dims <- min(as.numeric(snn_dims), max_dims)
         nn_method <- if (!is.null(input$nnMethod)) input$nnMethod else "annoy"
 
         # Build FindNeighbors call with appropriate parameters
-        if (nn_method == "annoy") {
+        use_features_direct <- isTRUE(input$useFeaturesDirect_cluster)
+
+        if (use_features_direct) {
+          # Create DimReduc from scale.data, then use as reduction
+          feat <- VariableFeatures(seurat_object)
+          if (length(feat) == 0) stop("No VariableFeatures set. Run Feature Selection first.")
+          scale_mat <- GetAssayData(seurat_object, layer = "scale.data")
+          feat_in_scale <- feat[feat %in% rownames(scale_mat)]
+          if (length(feat_in_scale) == 0) stop("No VariableFeatures found in scale.data. Run ScaleData first.")
+          scale_cells <- t(as.matrix(scale_mat[feat_in_scale, ]))
+          colnames(scale_cells) <- paste0("feat_", seq_len(ncol(scale_cells)))
+          feat_reduc <- CreateDimReducObject(
+            embeddings = scale_cells,
+            key = "feat_",
+            assay = DefaultAssay(seurat_object)
+          )
+          seurat_object[["feat"]] <<- feat_reduc
+          seurat_object <<- FindNeighbors(seurat_object, reduction = "feat",
+            dims = 1:ncol(scale_cells),
+            k.param = as.numeric(snn_k), nn.method = nn_method)
+        } else if (nn_method == "annoy") {
           annoy_metric <- if (!is.null(input$annoyMetric)) input$annoyMetric else "euclidean"
           seurat_object <<- FindNeighbors(seurat_object,  k.param = as.numeric(snn_k),
             dims = 1:actual_dims, reduction = input$utilitiesActiveReduction,
@@ -14491,15 +14529,35 @@ seurat_object[[input$AassayDelete]] <<- NULL
         showModal(modalDialog(div('Analysis in Progress. This operation may take several minutes, please wait...', style='color:#ffffff; background-color:#222d32;'), footer = NULL, style = 'font-size:20px; text-align:center;position:absolute;')) #position:absolute;top:50%;left:50%
         session$sendCustomMessage("handler_startLoader", c("dim_red1_loader", 25))
 
-        ReductionUse <<- input$utilitiesActiveReduction2
+        use_features_direct_umap <- isTRUE(input$useFeaturesDirect)
 
+        if (use_features_direct_umap) {
+          # Features direct mode: create DimReduc from scale.data
+          feat <- VariableFeatures(seurat_object)
+          if (length(feat) == 0) stop("No VariableFeatures set. Run Feature Selection first.")
+          scale_mat <- GetAssayData(seurat_object, layer = "scale.data")
+          feat_in_scale <- feat[feat %in% rownames(scale_mat)]
+          if (length(feat_in_scale) == 0) stop("No VariableFeatures found in scale.data. Run ScaleData first.")
+          scale_cells <- t(as.matrix(scale_mat[feat_in_scale, ]))
+          colnames(scale_cells) <- paste0("feat_", seq_len(ncol(scale_cells)))
+          feat_reduc <- CreateDimReducObject(
+            embeddings = scale_cells,
+            key = "feat_",
+            assay = DefaultAssay(seurat_object)
+          )
+          seurat_object[["feat"]] <<- feat_reduc
+          ReductionUse <<- "feat"
+          dim_use <- ncol(scale_cells)
+        } else {
+          ReductionUse <<- input$utilitiesActiveReduction2
 
-        if (input$useAllDims) {
-          dim_use <- dim(seurat_object@reductions[[ReductionUse]]@cell.embeddings)[2]
-          showNotification(paste0(as.character(dim_use), " dimensions are used to calculate"), type='warning', duration = 100)
+          if (input$useAllDims) {
+            dim_use <- dim(seurat_object@reductions[[ReductionUse]]@cell.embeddings)[2]
+            showNotification(paste0(as.character(dim_use), " dimensions are used to calculate"), type='warning', duration = 100)
           } else {
             dim_use <- as.numeric(input$umapPCs)
           }
+        }
 
         print('ReductionUse')
         print(ReductionUse)
@@ -14513,7 +14571,10 @@ seurat_object[[input$AassayDelete]] <<- NULL
         }
 
         # Determine the reduction name
-        if (ReductionUse == 'pca') {
+        if (use_features_direct_umap) {
+          reduction.name <- paste0('features.', umap.low.key)
+          reduction.key.name <- paste0('features.', umap.key, '_')
+        } else if (ReductionUse == 'pca') {
           reduction.name <- umap.low.key
           reduction.key.name <- paste0(umap.key, '_')
         } else {if (ReductionUse == 'seurat.pca') {
@@ -14580,28 +14641,93 @@ seurat_object[[input$AassayDelete]] <<- NULL
         showModal(modalDialog(div('Analysis in Progress. This operation may take several minutes, please wait...', style='color:#ffffff; background-color:#222d32;'), footer = NULL, style = 'font-size:20px; text-align:center;position:absolute;')) #position:absolute;top:50%;left:50%
         session$sendCustomMessage("handler_startLoader", c("dim_red1_loader", 25))
 
-        ReductionUse <<- input$utilitiesActiveReduction2
+        # Features direct mode: create DimReduc from scale.data
+        use_features_direct_tsne <- isTRUE(input$useFeaturesDirect)
 
-        if (input$useAllDims) {
-          dim_use <- dim(seurat_object@reductions[[ReductionUse]]@cell.embeddings)[2]
-          showNotification(paste0(as.character(dim_use), " dimensions are used to calculate"), type='warning', duration = 100)
+        if (use_features_direct_tsne) {
+          feat <- VariableFeatures(seurat_object)
+          if (length(feat) == 0) stop("No VariableFeatures set. Run Feature Selection first.")
+          scale_mat <- GetAssayData(seurat_object, layer = "scale.data")
+          feat_in_scale <- feat[feat %in% rownames(scale_mat)]
+          if (length(feat_in_scale) == 0) stop("No VariableFeatures found in scale.data. Run ScaleData first.")
+          scale_cells <- t(as.matrix(scale_mat[feat_in_scale, ]))
+          colnames(scale_cells) <- paste0("feat_", seq_len(ncol(scale_cells)))
+          feat_reduc <- CreateDimReducObject(
+            embeddings = scale_cells,
+            key = "feat_",
+            assay = DefaultAssay(seurat_object)
+          )
+          seurat_object[["feat"]] <<- feat_reduc
+          ReductionUse <<- "feat"
+          dim_use <- ncol(scale_cells)
+        } else {
+          ReductionUse <<- input$utilitiesActiveReduction2
+
+          if (input$useAllDims) {
+            dim_use <- dim(seurat_object@reductions[[ReductionUse]]@cell.embeddings)[2]
+            showNotification(paste0(as.character(dim_use), " dimensions are used to calculate"), type='warning', duration = 100)
           } else {
             dim_use <- as.numeric(input$umapPCs)
           }
+        }
+
+        # Ensure dim_use does not exceed available dimensions
+        max_dims_tsne <- ncol(seurat_object@reductions[[ReductionUse]]@cell.embeddings)
+        if (as.numeric(dim_use) > max_dims_tsne) {
+          showNotification(paste0("Requested dims (", dim_use, ") > available (", max_dims_tsne, "). Using ", max_dims_tsne, "."), type = "warning", duration = 10)
+          dim_use <- max_dims_tsne
+        }
 
                 # Determine the reduction name
-        if (ReductionUse == 'pca') {
+        if (use_features_direct_tsne) {
+          reduction.name <- 'features.tsne'
+          reduction.key.name <- 'featuresTSNE_'
+        } else if (ReductionUse == 'pca') {
           reduction.name <- 'tsne'
           reduction.key.name <- 'TSNE_'
-        } else {if (ReductionUse == 'seurat.pca') {
+        } else if (ReductionUse == 'seurat.pca') {
           reduction.name <- 'seurat.tsne'
           reduction.key.name <- 'seurat.TSNE_'
         } else {
           reduction.name <- paste0(ReductionUse,'.tsne')
           reduction.key.name <- paste0(ReductionUse,'.TSNE_')
-        }}
+        }
 
-        if (as.numeric(input$umapOutComponents) == 2) {
+        if (isTRUE(input$optSNE)) {
+          # opt-SNE: Rtsne with auto learning rate (Belkina et al. 2019)
+          reduc_data <- seurat_object@reductions[[ReductionUse]]@cell.embeddings[, 1:as.numeric(dim_use)]
+          n_cells <- nrow(reduc_data)
+          eta_opt <- n_cells / 12
+          n_components <- as.numeric(input$umapOutComponents)
+          if (n_components > 2) {
+            reduction.name <- paste0(reduction.name, as.character(n_components), 'D')
+          }
+          reduction.name <- paste0("opt.", reduction.name)
+          reduction.key.name <- paste0("opt.", reduction.key.name)
+
+          set.seed(as.numeric(input$umapSeed))
+          tsne_result <- Rtsne::Rtsne(reduc_data,
+                                       dims = n_components,
+                                       perplexity = input$tsnePerplexity,
+                                       eta = eta_opt,
+                                       max_iter = input$tsneMaxIter,
+                                       check_duplicates = FALSE,
+                                       pca = FALSE,
+                                       verbose = TRUE)
+
+          tsne_embed <- tsne_result$Y
+          rownames(tsne_embed) <- colnames(seurat_object)
+          colnames(tsne_embed) <- paste0(reduction.key.name, 1:n_components)
+          seurat_object[[reduction.name]] <<- CreateDimReducObject(
+            embeddings = tsne_embed,
+            key = reduction.key.name,
+            assay = DefaultAssay(seurat_object)
+          )
+          showNotification(paste0("opt-SNE complete (eta=", round(eta_opt, 1),
+                                  ", N=", n_cells,
+                                  "). Stored as '", reduction.name, "'"),
+                           type = "message", duration = 60)
+        } else if (as.numeric(input$umapOutComponents) == 2) {
           seurat_object <<- RunTSNE(seurat_object, dims = 1:as.numeric(dim_use), dim.embed = 2, seed.use = as.numeric(input$umapSeed), reduction =  ReductionUse, verbose = T, reduction.name = reduction.name, reduction.key = reduction.key.name, check_duplicates = FALSE)
         }
         else {
@@ -27584,11 +27710,13 @@ updateUtilitiesReduction <- function()
   if (length(getReduction) > 0) { 
     print('getReduction')
     print(getReduction)
-    period_pos <- regexpr("\\.", input$utilitiesActiveReduction)
+    current_active <- input$utilitiesActiveReduction
+    if (is.null(current_active) || current_active == "") current_active <- getReduction[1]
+    period_pos <- regexpr("\\.", current_active)
     
     # Get assay name from active reduction
     utilitiesActiveAssay2 <- if (period_pos > 0) {
-      substr(input$utilitiesActiveReduction, 1, period_pos - 1)
+      substr(current_active, 1, period_pos - 1)
     } else {
       "RNA"
     }
@@ -27681,6 +27809,14 @@ updateUtilitiesReduction <- function()
   }
 }
 
+
+  # Sync useFeaturesDirect checkboxes between Clustering and UMAP tabs
+  observeEvent(input$useFeaturesDirect_cluster, {
+    updateCheckboxInput(session, "useFeaturesDirect", value = input$useFeaturesDirect_cluster)
+  })
+  observeEvent(input$useFeaturesDirect, {
+    updateCheckboxInput(session, "useFeaturesDirect_cluster", value = input$useFeaturesDirect)
+  })
 
   updateQC_choices <- function() # Changed to set with seurat_object since init_seurat doesn't exist
   {
@@ -29374,5 +29510,1714 @@ pca_select <- pca_match[length(pca_match)]
       type = "message", duration = 10
     )
   })
+
+  #---------------------------------CYTOMETRY------------------------------------
+
+  # Reactive values for cytometry
+  cyto_raw <- reactiveVal(NULL)
+  cyto_transform_settings <- reactiveVal(NULL)
+  cyto_is_scaled <- reactiveVal(FALSE)  # TRUE if data appears to be FlowJo scale values
+  cyto_sample_list <- reactiveVal(character(0))  # tracks merged sample names
+
+  # Name-based auto-classification of cytometry parameters
+  cyto_auto_classify <- function(param_names, cofactor_val = 150) {
+    n <- length(param_names)
+    transform <- rep("none", n)
+    cofactor <- rep(cofactor_val, n)
+    category <- rep("unknown", n)
+    include <- rep(TRUE, n)
+
+    for (i in seq_len(n)) {
+      p <- param_names[i]
+
+      # Exclude: -H, -W, -T suffixes (Height, Width, Time per detector)
+      if (grepl("-[HWT]$", p)) {
+        category[i] <- "exclude"
+        include[i] <- FALSE
+        next
+      }
+
+      # Exclude: metadata/instrument parameters
+      if (p %in% c("Saturated", "Time", "Sorted", "Row", "Column", "Protocol",
+                    "EventLabel", "Gates", "IndexSort", "PhaseOffset",
+                    "PlateLocationX", "PlateLocationY", "DropId",
+                    "SpectralEventWidth", "EventWidthInDrops",
+                    "MergedTriggerCount", "WaveformPresent") ||
+          grepl("^Regions\\d", p) || grepl("^EventNumber", p) ||
+          grepl("^SaturatedChannels", p)) {
+        category[i] <- "exclude"
+        include[i] <- FALSE
+        next
+      }
+
+      # Exclude: raw spectral channels (UV*, V*, B*, YG*, R*, ImgB* with -A suffix)
+      if (grepl("^(UV|V|B|YG|R|ImgB)\\d+\\s*\\(", p) && grepl("-A$", p)) {
+        category[i] <- "raw_spectrum"
+        include[i] <- FALSE
+        next
+      }
+
+      # FSC-A: forward scatter (size)
+      if (grepl("^FSC-A$", p)) {
+        category[i] <- "scatter"
+        transform[i] <- "log"
+        next
+      }
+
+      # SSC-A variants: side scatter (granularity) — BD, Cytek
+      if (grepl("^SSC\\b.*-A$", p)) {
+        category[i] <- "scatter"
+        transform[i] <- "log"
+        next
+      }
+
+      # BSC-A variants: back scatter — SONY ID7000 (equivalent role to SSC)
+      if (grepl("^BSC\\b.*-A$", p)) {
+        category[i] <- "scatter"
+        transform[i] <- "log"
+        next
+      }
+
+      # LightLoss-A variants: axial light loss — BD FACSDiscover S8 only
+      if (grepl("^LightLoss\\b.*-A$", p)) {
+        category[i] <- "scatter"
+        transform[i] <- "log"
+        next
+      }
+
+      # Autofluorescence channels: exclude by default (not biologically informative)
+      if (grepl("^Autofluorescence\\b.*-A$", p)) {
+        category[i] <- "autofluorescence"
+        transform[i] <- "arcsinh"
+        cofactor[i] <- cofactor_val
+        include[i] <- FALSE
+        next
+      }
+
+      # Unmixed fluorescence markers (-A suffix, not scatter/light loss/raw spectrum)
+      if (grepl("-A$", p)) {
+        category[i] <- "fluorescence"
+        transform[i] <- "arcsinh"
+        cofactor[i] <- cofactor_val
+        next
+      }
+
+      # Imaging morphology parameters
+      if (grepl("^Eccentricity", p) || grepl("^Correlation", p)) {
+        category[i] <- "morphology_bounded"
+        transform[i] <- "none"
+      } else if (grepl("^Size\\s*\\(", p) || grepl("^Max Intensity", p) || grepl("^Total Intensity", p)) {
+        category[i] <- "morphology_intensity"
+        transform[i] <- "log"
+      } else if (grepl("^(Long Axis Moment|Short Axis Moment|Radial Moment)", p)) {
+        category[i] <- "morphology_moment"
+        # Empirically right-skewed (0-30 range with left peak, long right tail) → log1p
+        transform[i] <- "log"
+      } else if (grepl("^Center of Mass", p)) {
+        category[i] <- "morphology_position"
+        # Acquisition geometry artifact (chip position): sawtooth pattern + edge spike → exclude
+        transform[i] <- "none"
+        include[i] <- FALSE
+      } else if (grepl("^Delta CoM", p)) {
+        category[i] <- "morphology_delta"
+        transform[i] <- "none"
+      } else if (grepl("^Diffusivity", p)) {
+        category[i] <- "morphology_diffusivity"
+        # Empirically right-skewed (0-150 range with left peak, long right tail) → log1p
+        transform[i] <- "log"
+      } else {
+        category[i] <- "other"
+        transform[i] <- "none"
+      }
+    }
+
+    data.frame(
+      Parameter = param_names,
+      Category = category,
+      Transform = transform,
+      Cofactor = cofactor,
+      Include = include,
+      stringsAsFactors = FALSE
+    )
+  }
+
+  # Distribution-based refinement
+  # Stats used:
+  #   - Skewness: e1071::skewness(x, type = 2) (SAS/SPSS unbiased moment skewness, G1)
+  #     |G1| < 0.5 ≈ symmetric, 0.5-1 moderate, >1 highly skewed (Bulmer 1979 convention)
+  #   - Multimodality: diptest::dip.test() — Hartigan & Hartigan (1985) dip statistic.
+  #     IMPORTANT: dip is run on the SUGGESTED-TRANSFORMED values, not raw.
+  #     Reason: bimodal fluorescence markers (e.g. CD64) look monomodal heavy-tailed
+  #     in raw channel space; the two peaks only separate after arcsinh/biexp.
+  #     Subsample to 5000 events to avoid dip over-power.
+  #   - Quality flag:
+  #       * "saturated": fraction of events in top 1% of value range > 5% (right cap)
+  #       * "edge_spike": fraction of events at exact max > 1% (acquisition geometry artifact)
+  #       * "zero_spike": fraction of events at exact 0 > 5% (non-negative features only)
+  #            — typically imaging segmentation failure (Size=0 / Max Intensity=0)
+  #            or "marker-negative" events (Size (NK1.1)=0 for non-NK cells).
+  #            Dip will rank such features high (technical bimodality) and they
+  #            can dominate UMAP/clustering distance — review before including.
+  #       * "low_dynamic_range": (max-min)/median < 0.1 (degenerate)
+  cyto_dist_classify <- function(settings, raw_data) {
+    settings$Dist_suggestion <- settings$Transform
+    settings$Skewness        <- NA_real_
+    settings$Has_negative    <- NA
+    settings$Range           <- ""
+    settings$Multimodal      <- ""          # "yes (p=...)" / "no" / "" if untested
+    settings$Quality_flag    <- "ok"         # "ok" / "saturated,edge_spike" etc.
+
+    # Fall-back skewness (if e1071 missing)
+    skew_fn <- if (requireNamespace("e1071", quietly = TRUE)) {
+      function(x) e1071::skewness(x, type = 2, na.rm = TRUE)
+    } else {
+      function(x) {
+        n <- length(x); m <- mean(x); s <- sd(x)
+        if (n < 3 || s == 0) return(NA_real_)
+        g1 <- sum((x - m)^3) / n / s^3
+        g1 * sqrt(n * (n - 1)) / (n - 2)
+      }
+    }
+    has_dip <- requireNamespace("diptest", quietly = TRUE)
+
+    # Apply transform (matches the runtime transform in observeEvent(cytoRunTransform))
+    apply_transform <- function(x, method, cofactor) {
+      switch(method,
+        "arcsinh" = asinh(x / cofactor),
+        "log"     = if (any(x < 0)) x else log1p(x),
+        x)
+    }
+
+    for (i in seq_len(nrow(settings))) {
+      p <- settings$Parameter[i]
+      if (!settings$Include[i]) next
+      if (!(p %in% colnames(raw_data))) next
+
+      x <- raw_data[[p]]
+      x <- x[is.finite(x)]
+      n <- length(x)
+      if (n < 10) next
+
+      # --- A. proper moment skewness (G1) ---
+      skew <- skew_fn(x)
+      has_neg <- any(x < 0, na.rm = TRUE)
+      rng <- range(x)
+      med <- median(x)
+
+      settings$Skewness[i]     <- round(skew, 3)
+      settings$Has_negative[i] <- has_neg
+      settings$Range[i]        <- paste0("[", round(rng[1], 1), ", ", round(rng[2], 1), "]")
+
+      # --- C. quality flags (computed on raw — saturation is a raw-space property) ---
+      flags <- character(0)
+      span <- rng[2] - rng[1]
+      if (span > 0) {
+        cap_thr <- rng[2] - span * 0.01
+        if (mean(x >= cap_thr) > 0.05) flags <- c(flags, "saturated")
+        if (mean(x >= rng[2] * (1 - 1e-6)) > 0.01) flags <- c(flags, "edge_spike")
+      }
+      # Zero spike: imaging-failure / marker-negative events stack at exactly 0.
+      # Only meaningful for non-negative features (rng[1] >= 0).
+      if (rng[1] >= 0 && mean(x == 0) > 0.05) flags <- c(flags, "zero_spike")
+      if (med > 0 && span / med < 0.1) flags <- c(flags, "low_dynamic_range")
+      if (length(flags) > 0) settings$Quality_flag[i] <- paste(flags, collapse = ",")
+
+      # --- Transform suggestion ---
+      # Convention: |G1| > 1 = highly skewed, |G1| > 0.5 = moderately skewed
+      cat <- settings$Category[i]
+      if (cat == "fluorescence") {
+        settings$Dist_suggestion[i] <- "arcsinh"
+      } else if (cat == "scatter") {
+        settings$Dist_suggestion[i] <- if (has_neg) "arcsinh" else "log"
+      } else if (cat == "morphology_position") {
+        settings$Dist_suggestion[i] <- "none"
+      } else {
+        # Morphology / other.
+        # Decision tree (order matters):
+        #   bounded-symmetric [-1,1]  → none (Correlation, etc.)
+        #   bounded [0,1]             → none (Eccentricity, etc.)
+        #   has_neg                   → arcsinh
+        #   |G1| > 0.5                → log (= log1p)
+        #   else                      → none
+        if (rng[1] >= -1.05 && rng[2] <= 1.05) {
+          settings$Dist_suggestion[i] <- "none"
+        } else if (has_neg) {
+          settings$Dist_suggestion[i] <- "arcsinh"
+        } else if (!is.na(skew) && abs(skew) > 0.5) {
+          settings$Dist_suggestion[i] <- "log"
+        } else {
+          settings$Dist_suggestion[i] <- "none"
+        }
+      }
+
+      # --- B. dip test for multimodality (on POST-TRANSFORM values) ---
+      if (has_dip) {
+        x_trans <- apply_transform(x, settings$Dist_suggestion[i],
+                                   as.numeric(settings$Cofactor[i]))
+        x_dip <- if (length(x_trans) > 5000) sample(x_trans, 5000) else x_trans
+        dip <- tryCatch(diptest::dip.test(x_dip), error = function(e) NULL)
+        if (!is.null(dip)) {
+          settings$Multimodal[i] <- if (dip$p.value < 0.05) {
+            paste0("yes (p=", signif(dip$p.value, 2), ")")
+          } else {
+            "no"
+          }
+        }
+      }
+    }
+    settings
+  }
+
+  # Detect whether data is channel values (raw) or FlowJo scale values (biexponential-transformed)
+  # Channel values: FSC-A in millions, fluorescence negatives in tens of thousands
+  # Scale values: FSC-A max ~262144, fluorescence negatives >= -200
+  cyto_detect_scale_type <- function(df) {
+    cols <- colnames(df)
+
+    # Check FSC-A
+    fsc_col <- grep("^FSC-A$", cols, value = TRUE)
+    if (length(fsc_col) == 1) {
+      fsc_max <- max(df[[fsc_col]], na.rm = TRUE)
+      if (fsc_max > 300000) return("channel")  # raw channel values
+    }
+
+    # Check fluorescence parameters for negative value range (exclude raw spectral channels)
+    fluor_cols <- grep("-A$", cols, value = TRUE)
+    fluor_cols <- fluor_cols[!grepl("^(FSC|SSC|LightLoss|Autofluorescence|UV|V|B|YG|R|ImgB)\\d", fluor_cols)]
+    if (length(fluor_cols) > 0) {
+      all_mins <- sapply(fluor_cols, function(c) min(df[[c]], na.rm = TRUE))
+      # Channel values: negatives can be -10000 to -100000
+      # Scale values: negatives typically >= -200
+      if (any(all_mins < -1000)) return("channel")
+
+      # Also check max values — channel values can exceed 1e6
+      all_maxs <- sapply(fluor_cols, function(c) max(df[[c]], na.rm = TRUE))
+      if (any(all_maxs > 300000)) return("channel")
+    }
+
+    # If FSC-A max <= 262144 and no extreme negatives → likely scale values
+    if (length(fsc_col) == 1) {
+      fsc_max <- max(df[[fsc_col]], na.rm = TRUE)
+      if (fsc_max <= 262144) return("scale")
+    }
+
+    # If no FSC-A but fluorescence values in typical scale range
+    if (length(fluor_cols) > 0) {
+      all_maxs <- sapply(fluor_cols, function(c) max(df[[c]], na.rm = TRUE))
+      if (all(all_maxs <= 262144)) return("scale")
+    }
+
+    "channel"  # default assumption: raw channel values
+  }
+
+  # Tab 1: Upload - Preview
+  # cytoFile is multi-file; only the FIRST file is used for preview and the
+  # initial Seurat object. Files 2..N are auto-merged in cytoUpload.
+  observeEvent(input$cytoFile, {
+    req(input$cytoFile)
+    tryCatch({
+      n_files <- nrow(input$cytoFile)
+      df <- read.csv(input$cytoFile$datapath[1], sep = input$cytoSep, check.names = FALSE)
+      cyto_raw(df)
+
+      # Auto-detect channel vs scale values (from first file)
+      scale_type <- cyto_detect_scale_type(df)
+      is_scaled <- (scale_type == "scale")
+      cyto_is_scaled(is_scaled)
+
+      # Warn when scale values uploaded — these are FlowJo biexp-transformed
+      # display values where negative spillover is typically clipped to 0,
+      # causing zero_spike artifacts in cyto_dist_classify (Ccr2 etc. lose
+      # CCR2−/CCR2+ smooth separation, replaced by a 0 pile-up).
+      if (is_scaled) {
+        showNotification(
+          HTML(paste0(
+            "<b>Scale values detected</b> (values after FlowJo biexponential scaling)<br>",
+            "If possible, re-export <b>raw channel values</b> and upload them. ",
+            "In scale values, negative compensated values are often clipped to 0, ",
+            "which triggers <code>zero_spike</code> warnings for markers such as Ccr2. ",
+            "With raw channel values the automatic arcsinh gives continuous distributions."
+          )),
+          type = "warning", duration = 20
+        )
+      }
+
+      output$cytoPreview <- renderPrint({
+        if (n_files > 1) {
+          cat("Files queued:", n_files, "\n")
+          cat("  [1] ", input$cytoFile$name[1], " (previewed below)\n", sep = "")
+          for (i in 2:n_files) cat("  [", i, "] ", input$cytoFile$name[i], "\n", sep = "")
+          cat("-> Create Seurat Object initializes with the first file and auto-merges the remaining ", n_files - 1,
+              " file(s).\n\n", sep = "")
+        }
+        cat("Dimensions (file 1):", nrow(df), "cells x", ncol(df), "parameters\n\n")
+
+        # Data type detection
+        if (is_scaled) {
+          cat("Data type: SCALE VALUES (biexponential-transformed)\n")
+          cat("  -> Transforms will be set to 'none' to avoid double-transformation\n\n")
+        } else {
+          cat("Data type: CHANNEL VALUES (raw)\n")
+          cat("  -> Category-based transforms will be applied (arcsinh/log)\n\n")
+        }
+
+        # Categorize by suffix
+        cols <- colnames(df)
+        n_A <- sum(grepl("-A$", cols))
+        n_H <- sum(grepl("-H$", cols))
+        n_W <- sum(grepl("-W$", cols))
+        n_T <- sum(grepl("-T$", cols))
+        n_morph <- sum(grepl("^(Size|Max Intensity|Total Intensity|Long Axis|Short Axis|Center of Mass|Radial Moment|Eccentricity|Diffusivity|Delta CoM|Correlation)", cols))
+        n_other <- length(cols) - n_A - n_H - n_W - n_T - n_morph
+
+        cat("Parameter summary:\n")
+        cat("  -A (Area):", n_A, "\n")
+        cat("  -H (Height):", n_H, "\n")
+        cat("  -W (Width):", n_W, "\n")
+        cat("  -T (Time):", n_T, "\n")
+        cat("  Morphology:", n_morph, "\n")
+        cat("  Other/Meta:", n_other, "\n")
+        cat("\nFirst 5 rows x 10 cols:\n")
+        print(df[1:min(5, nrow(df)), 1:min(10, ncol(df))])
+      })
+    }, error = function(e) {
+      output$cytoPreview <- renderPrint({ cat("Error reading file:", e$message) })
+    })
+  })
+
+  # Tab 1: Upload - Create Seurat Object
+  observeEvent(input$cytoUpload, {
+    req(cyto_raw())
+    tryCatch({
+      progress <- shiny::Progress$new(session, min = 0, max = 100)
+      progress$set(message = "Creating Seurat object...", value = 0)
+      on.exit(progress$close())
+
+      df <- cyto_raw()
+      assay_name <- input$cytoAssayName
+
+      # Auto-classify parameters by name
+      progress$set(value = 10, detail = "Classifying parameters...")
+      settings <- cyto_auto_classify(colnames(df), cofactor = as.numeric(input$cytoCofactorPreset))
+
+      # If scale values detected, override all transforms to "none"
+      if (isTRUE(cyto_is_scaled())) {
+        settings$Transform <- "none"
+        showNotification(
+          "Scale values detected: transforms set to 'none' to avoid double-transformation. You can change this in Tab 2.",
+          type = "warning", duration = 10
+        )
+      }
+
+      cyto_transform_settings(settings)
+
+      # Only include non-excluded parameters in Seurat object
+      include_params <- settings$Parameter[settings$Include]
+      df_include <- df[, include_params, drop = FALSE]
+
+      # Replace underscores in parameter names (Seurat requirement)
+      progress$set(value = 20, detail = "Preparing matrix...")
+      clean_names <- gsub("_", "-", include_params)
+      colnames(df_include) <- clean_names
+      # Update settings to match cleaned names
+      settings$Parameter[settings$Include] <- clean_names
+
+      # Transpose: Seurat expects features x cells
+      progress$set(value = 40, detail = "Transposing matrix...")
+      mat <- as(t(as.matrix(df_include)), "dgCMatrix")
+      sample_id <- sub("^export_", "", tools::file_path_sans_ext(basename(input$cytoFile$name[1])))
+      colnames(mat) <- paste0(sample_id, "_Cell-", seq_len(ncol(mat)))
+
+      # Create Seurat object
+      progress$set(value = 60, detail = "Creating Seurat object...")
+      seurat_object <<- CreateSeuratObject(
+        counts = mat,
+        assay = assay_name
+      )
+
+      # Initialize data layer (NormalizeData creates layer, then overwrite with raw counts)
+      progress$set(value = 80, detail = "Initializing data layer...")
+      seurat_object <<- NormalizeData(seurat_object, verbose = FALSE)
+      seurat_object <<- SetAssayData(seurat_object, layer = "data", new.data = mat)
+
+      # Set default cluster identity and sample metadata
+      seurat_object$seurat_clusters <<- factor("FACS")
+      Idents(seurat_object) <<- "seurat_clusters"
+      seurat_object$sample_id <<- sample_id
+      cyto_sample_list(sample_id)
+
+      # --- Auto-merge files 2..N from multi-file upload ---
+      n_upl <- nrow(input$cytoFile)
+      if (n_upl > 1) {
+        progress$set(value = 85, detail = paste0("Auto-merging ", n_upl - 1, " additional file(s)..."))
+        new_objects <- list()
+        for (f in 2:n_upl) {
+          progress$set(value = 85 + (f - 1) / (n_upl - 1) * 4,
+                       detail = paste("Reading", input$cytoFile$name[f]))
+          df_extra <- read.csv(input$cytoFile$datapath[f], sep = input$cytoSep, check.names = FALSE)
+          s_id <- sub("^export_", "", tools::file_path_sans_ext(basename(input$cytoFile$name[f])))
+
+          # Validate: duplicate sample name
+          if (s_id %in% cyto_sample_list()) {
+            stop(paste0("Sample '", s_id, "' duplicates an existing sample. Rename the file."))
+          }
+          # Validate: scale type consistency
+          new_scale <- cyto_detect_scale_type(df_extra)
+          if ((new_scale == "scale") != isTRUE(cyto_is_scaled())) {
+            stop(paste0("Scale type mismatch in '", input$cytoFile$name[f],
+                        "': existing=", ifelse(isTRUE(cyto_is_scaled()), "scale", "channel"),
+                        ", new=", new_scale))
+          }
+          # Validate: parameter match (cleaned)
+          new_clean_cols <- gsub("_", "-", colnames(df_extra))
+          missing_p <- setdiff(clean_names, new_clean_cols)
+          if (length(missing_p) > 0) {
+            stop(paste0("Missing parameters in '", input$cytoFile$name[f], "': ",
+                        paste(head(missing_p, 10), collapse = ", "),
+                        if (length(missing_p) > 10) paste0(" ... (+", length(missing_p) - 10, ")")))
+          }
+
+          col_idx <- match(clean_names, new_clean_cols)
+          df_inc  <- df_extra[, col_idx, drop = FALSE]
+          colnames(df_inc) <- clean_names
+          mat_e <- as(t(as.matrix(df_inc)), "dgCMatrix")
+          colnames(mat_e) <- paste0(s_id, "_Cell-", seq_len(ncol(mat_e)))
+
+          new_obj <- CreateSeuratObject(counts = mat_e, assay = assay_name)
+          new_obj$sample_id <- s_id
+          new_obj <- NormalizeData(new_obj, verbose = FALSE)
+          new_obj <- SetAssayData(new_obj, layer = "data", new.data = mat_e)
+          new_obj$seurat_clusters <- factor("FACS")
+          new_objects[[length(new_objects) + 1]] <- new_obj
+        }
+
+        # Merge into the initial seurat_object
+        seurat_object <<- merge(seurat_object, y = new_objects)
+        seurat_object <<- JoinLayers(seurat_object, assay = assay_name)
+        Idents(seurat_object) <<- "seurat_clusters"
+        cyto_sample_list(unique(seurat_object$sample_id))
+      }
+
+      # Update settings with cleaned names
+      cyto_transform_settings(settings)
+
+      # Update feature selection checkboxes (included params only)
+      progress$set(value = 90, detail = "Updating UI...")
+      updateCheckboxGroupInput(session, "cytoFeatures",
+                               choices = clean_names, selected = clean_names)
+
+      progress$set(value = 100, detail = "Done!")
+
+      n_excluded <- sum(!settings$Include)
+      is_scaled_flag <- isTRUE(cyto_is_scaled())
+      # Unrecognized features (auto-classifier could not assign a category)
+      other_mask <- settings$Include & settings$Category == "other"
+      other_features <- settings$Parameter[other_mask]
+      n_other <- length(other_features)
+
+      n_samples_total <- length(unique(seurat_object$sample_id))
+      output$cytoUploadStatus <- renderPrint({
+        cat("✅ Seurat object created successfully!\n")
+        cat("Assay:", assay_name, "\n")
+        cat("Cells:", ncol(seurat_object), "\n")
+        cat("Samples:", n_samples_total,
+            if (n_upl > 1) paste0(" (", n_upl, " files auto-merged)") else "",
+            "\n", sep = "")
+        cat("Included parameters:", length(include_params), "\n")
+        cat("Auto-excluded:", n_excluded, "(H/W/T, raw spectrum, metadata)\n")
+        if (is_scaled_flag) {
+          cat("\n⚠ Scale values detected: all transforms set to 'none'\n")
+          cat("  (Data appears to be already biexponential-transformed)\n")
+        } else {
+          cat("\nChannel values detected: category-based transforms applied\n")
+        }
+        if (n_other > 0) {
+          cat("\nUnrecognized features (Category='other'): ", n_other, "\n", sep = "")
+          cat("  ", paste(head(other_features, 10), collapse = ", "))
+          if (n_other > 10) cat(" ...(+", n_other - 10, " more)", sep = "")
+          cat("\n  -> Edit the Category column in Tab 2 to assign the correct category")
+          cat("\n    (e.g. on the SONY ID7000, vendor-specific names other than BSC can end up here)")
+        }
+        cat("\n\nProceed to Tab 2: Transform")
+      })
+
+      if (n_other > 0) {
+        showNotification(
+          HTML(paste0("", n_other, " feature(s) were classified as <b>'other'</b>. ",
+                      "Edit the Category column in Tab 2 to correct them.")),
+          type = "warning", duration = 15)
+      }
+
+      # Show classification table
+      output$cytoClassificationTable <- DT::renderDataTable({
+        disp <- settings[, c("Parameter", "Category", "Transform", "Include")]
+        DT::datatable(disp, options = list(pageLength = 50, dom = 'ft'),
+                      rownames = FALSE) %>%
+          DT::formatStyle("Include",
+            backgroundColor = DT::styleEqual(c(TRUE, FALSE), c("#dff0d8", "#f2dede"))) %>%
+          DT::formatStyle("Category",
+            backgroundColor = DT::styleEqual(
+              c("fluorescence", "scatter", "morphology_bounded", "morphology_intensity",
+                "morphology_moment", "morphology_position", "morphology_delta",
+                "morphology_diffusivity", "autofluorescence", "exclude", "raw_spectrum", "other"),
+              c("#d9edf7", "#fcf8e3", "#e8f5e9", "#e8f5e9",
+                "#e8f5e9", "#e8f5e9", "#e8f5e9",
+                "#e8f5e9", "#fce4ec", "#f2dede", "#f2dede", "#f5f5f5")))
+      })
+
+      # Update gene/feature selectors
+      updateGeneSearchFP()
+      updateSelInpColor()
+
+      # Enable related menu tabs
+      session$sendCustomMessage("handler_enableTabs",
+        c("sidebarMenu", " SEURAT OBJECT STRUCTURE", " UTILITY IDENTITY & ASSAY",
+          " UTILITY CLUSTER", " UTILITY DATA MANIPULATION", " FEATURE INSPECTION"))
+
+      # Show merge section and sample info
+      shinyjs::show("cytoMergeSection")
+      output$cytoSampleInfo <- renderPrint({
+        cat("Loaded samples:\n")
+        tbl <- table(seurat_object$sample_id)
+        for (s in names(tbl)) cat("  ", s, ":", tbl[s], "cells\n")
+        cat("Total:", ncol(seurat_object), "cells\n")
+      })
+
+      showNotification(
+        paste0("Seurat object created (", n_samples_total, " sample",
+               if (n_samples_total != 1) "s" else "", ", ",
+               ncol(seurat_object), " cells). ",
+               n_excluded, " parameters auto-excluded."),
+        type = "message", duration = 10)
+    }, error = function(e) {
+      output$cytoUploadStatus <- renderPrint({ cat("❌ Error:", e$message) })
+      showNotification(paste("Error:", e$message), type = "error")
+    })
+  })
+
+  # --- Merge additional cytometry samples ---
+  observeEvent(input$cytoMergeUpload, {
+    req(seurat_object, input$cytoMergeFile)
+    tryCatch({
+      progress <- shiny::Progress$new(session, min = 0, max = 100)
+      progress$set(message = "Merging samples...", value = 0)
+      on.exit(progress$close())
+
+      assay_name <- input$cytoAssayName
+      settings <- cyto_transform_settings()
+      include_params <- settings$Parameter[settings$Include]
+      clean_names <- include_params  # already cleaned in initial upload
+      files <- input$cytoMergeFile
+      n_files <- nrow(files)
+      new_objects <- list()
+
+      for (f in seq_len(n_files)) {
+        progress$set(value = (f / n_files) * 70,
+                     detail = paste("Processing", files$name[f]))
+
+        df <- read.csv(files$datapath[f], sep = input$cytoSep, check.names = FALSE)
+        sample_id <- sub("^export_", "", tools::file_path_sans_ext(basename(files$name[f])))
+
+        # Validate: duplicate sample name
+        if (sample_id %in% cyto_sample_list()) {
+          stop(paste0("Sample '", sample_id, "' already exists. Rename the file."))
+        }
+
+        # Validate: scale type consistency
+        new_scale <- cyto_detect_scale_type(df)
+        if ((new_scale == "scale") != isTRUE(cyto_is_scaled())) {
+          stop(paste0("Scale type mismatch in '", files$name[f],
+                      "': existing=", ifelse(isTRUE(cyto_is_scaled()), "scale", "channel"),
+                      ", new=", new_scale))
+        }
+
+        # Validate: parameter match (compare cleaned names)
+        new_clean <- gsub("_", "-", colnames(df))
+        missing <- setdiff(clean_names, new_clean)
+        if (length(missing) > 0) {
+          stop(paste0("Missing parameters in '", files$name[f], "': ",
+                      paste(head(missing, 10), collapse = ", "),
+                      if (length(missing) > 10) paste0(" ... (", length(missing), " total)")))
+        }
+
+        # Filter to included params and transpose
+        col_idx <- match(clean_names, new_clean)
+        df_include <- df[, col_idx, drop = FALSE]
+        colnames(df_include) <- clean_names
+        mat <- as(t(as.matrix(df_include)), "dgCMatrix")
+        colnames(mat) <- paste0(sample_id, "_Cell-", seq_len(ncol(mat)))
+
+        # Create temporary Seurat object
+        new_obj <- CreateSeuratObject(counts = mat, assay = assay_name)
+        new_obj$sample_id <- sample_id
+        new_obj <- NormalizeData(new_obj, verbose = FALSE)
+        new_obj <- SetAssayData(new_obj, layer = "data", new.data = mat)
+        new_obj$seurat_clusters <- factor("FACS")
+        new_objects[[f]] <- new_obj
+      }
+
+      # Merge
+      progress$set(value = 80, detail = "Merging Seurat objects...")
+      seurat_object <<- merge(seurat_object, y = new_objects)
+
+      # Seurat v5: merge creates split layers (counts.1, counts.2, ...) — join them
+      seurat_object <<- JoinLayers(seurat_object, assay = assay_name)
+
+      Idents(seurat_object) <<- "seurat_clusters"
+      cyto_sample_list(unique(seurat_object$sample_id))
+
+      # Reset downstream results
+      progress$set(value = 90, detail = "Resetting downstream results...")
+      for (red_name in names(seurat_object@reductions)) {
+        seurat_object@reductions[[red_name]] <<- NULL
+      }
+      flowsom_result <<- NULL
+      flowsom_mc_medians <<- NULL
+
+      # Reset data layer to counts (transform needs re-run)
+      counts_mat <- GetAssayData(seurat_object, assay = assay_name, layer = "counts")
+      seurat_object <<- SetAssayData(seurat_object, layer = "data", new.data = counts_mat)
+
+      # Update UI
+      updateGeneSearchFP()
+      updateSelInpColor()
+      updateCheckboxGroupInput(session, "cytoFeatures",
+                               choices = clean_names, selected = clean_names)
+
+      n_added <- n_files
+      total_cells <- ncol(seurat_object)
+      total_samples <- length(unique(seurat_object$sample_id))
+      output$cytoSampleInfo <- renderPrint({
+        cat("Loaded samples:\n")
+        tbl <- table(seurat_object$sample_id)
+        for (s in names(tbl)) cat("  ", s, ":", tbl[s], "cells\n")
+        cat("Total:", total_cells, "cells\n")
+      })
+      output$cytoMergeStatus <- renderPrint({
+        cat("✅ Merge complete! Added", n_added, "sample(s).\n")
+        cat("Total:", total_cells, "cells,", total_samples, "samples\n")
+        cat("\nRe-run Transform / Scale / PCA\n")
+      })
+
+      progress$set(value = 100, detail = "Done!")
+      showNotification(
+        paste0("Merged ", n_added, " sample(s). Total: ", total_cells, " cells. Re-run Transform/Scale/PCA."),
+        type = "warning", duration = 15)
+    }, error = function(e) {
+      output$cytoMergeStatus <- renderPrint({ cat("❌ Error:", e$message) })
+      showNotification(paste("Merge error:", e$message), type = "error")
+    })
+  })
+
+  # Tab 2: Transform - Table (show included params only, without Include column)
+  output$cytoTransformTable <- DT::renderDataTable({
+    req(cyto_transform_settings())
+    settings <- cyto_transform_settings()
+    # Only show included parameters (excluded ones are not in Seurat object)
+    included <- settings[settings$Include, ]
+    display <- included[, c("Parameter", "Category", "Transform", "Cofactor")]
+    if ("Dist_suggestion" %in% colnames(settings)) {
+      display$Dist_suggestion <- included$Dist_suggestion
+      display$Skewness        <- included$Skewness
+      display$Has_negative    <- included$Has_negative
+      display$Range           <- included$Range
+      if ("Multimodal" %in% colnames(settings))   display$Multimodal   <- included$Multimodal
+      if ("Quality_flag" %in% colnames(settings)) display$Quality_flag <- included$Quality_flag
+    }
+    # Editable: Category (1), Transform (2), Cofactor (3).
+    # Non-editable: Parameter (0) and computed columns (Dist_suggestion..Quality_flag, 4..9 when present).
+    disable_cols <- c(0L,
+                      if ("Dist_suggestion" %in% colnames(display)) 4:(ncol(display) - 1L) else integer(0))
+    dt <- DT::datatable(display, editable = list(target = "cell", disable = list(columns = disable_cols)),
+                  selection = "none",
+                  options = list(pageLength = 50, dom = 'ft',
+                                 columnDefs = list(list(className = 'dt-center', targets = '_all')))) %>%
+      DT::formatStyle('Category',
+                      backgroundColor = DT::styleEqual(
+                        c('fluorescence', 'scatter', 'morphology_intensity', 'morphology_bounded',
+                          'morphology_moment', 'morphology_position', 'morphology_delta',
+                          'morphology_diffusivity', 'other'),
+                        c('#cce5ff', '#fcf8e3', '#e8f5e9', '#e8f5e9', '#e8f5e9',
+                          '#e8f5e9', '#e8f5e9', '#e8f5e9', '#f5f5f5')))
+    if ("Multimodal" %in% colnames(display)) {
+      dt <- dt %>% DT::formatStyle('Multimodal',
+        backgroundColor = DT::styleEqual(c('no', ''), c('#ffffff', '#ffffff'),
+          default = '#fff3cd'))   # bimodal/multimodal → yellow highlight
+    }
+    if ("Quality_flag" %in% colnames(display)) {
+      dt <- dt %>% DT::formatStyle('Quality_flag',
+        backgroundColor = DT::styleEqual('ok', '#ffffff', default = '#f8d7da'))  # any flag → red
+    }
+    dt
+  })
+
+  # Tab 2: Transform - Edit table
+  #   Editable: Category, Transform, Cofactor
+  #   Category accepts any string; only the recognized categories below are used
+  #   by preset buttons (Fluorescence only / Morphology core / etc.) but any
+  #   value is preserved so users can re-categorize for non-BD vendors.
+  cyto_known_categories <- c("fluorescence", "scatter", "autofluorescence",
+                             "morphology_intensity", "morphology_bounded",
+                             "morphology_moment", "morphology_position",
+                             "morphology_delta", "morphology_diffusivity",
+                             "raw_spectrum", "exclude", "other")
+  observeEvent(input$cytoTransformTable_cell_edit, {
+    info <- input$cytoTransformTable_cell_edit
+    settings <- cyto_transform_settings()
+    included_idx <- which(settings$Include)
+    actual_row <- included_idx[info$row]
+    # Column order built by output$cytoTransformTable (display = Parameter, Category,
+    # Transform, Cofactor, then optionally Dist_suggestion .. Quality_flag).
+    all_cols <- c("Parameter", "Category", "Transform", "Cofactor",
+                  "Dist_suggestion", "Skewness", "Has_negative", "Range",
+                  "Multimodal", "Quality_flag")
+    col_name <- all_cols[info$col + 1]
+    new_val <- info$value
+    if (col_name == "Category") {
+      settings[actual_row, "Category"] <- as.character(new_val)
+      cyto_transform_settings(settings)
+      if (!(new_val %in% cyto_known_categories)) {
+        showNotification(paste0("Category '", new_val,
+          "' is not recognized by the preset filters (Transform / exclude can still be set manually)."),
+          type = "warning", duration = 6)
+      }
+    } else if (col_name == "Cofactor") {
+      settings[actual_row, "Cofactor"] <- as.numeric(new_val)
+      cyto_transform_settings(settings)
+    } else if (col_name == "Transform") {
+      settings[actual_row, "Transform"] <- as.character(new_val)
+      cyto_transform_settings(settings)
+    }
+  })
+
+  # Tab 2: Transform - Update cofactor when preset changes
+  observeEvent(input$cytoCofactorPreset, {
+    req(cyto_transform_settings())
+    settings <- cyto_transform_settings()
+    new_cofactor <- as.numeric(input$cytoCofactorPreset)
+    settings$Cofactor[settings$Transform == "arcsinh"] <- new_cofactor
+    cyto_transform_settings(settings)
+  })
+
+  # Tab 2: Transform - Analyze distributions
+  observeEvent(input$cytoAnalyzeDistributions, {
+    req(cyto_transform_settings(), cyto_raw())
+    tryCatch({
+      settings <- cyto_transform_settings()
+      df <- cyto_raw()
+      # settings$Parameter has been cleaned at upload (_ → -). cyto_raw() still
+      # holds the original column names. Without alignment, features that
+      # originally contained "_" (Correlation, Delta CoM) silently skip in
+      # cyto_dist_classify because `p %in% colnames(raw_data)` is FALSE.
+      colnames(df) <- gsub("_", "-", colnames(df))
+      settings <- cyto_dist_classify(settings, df)
+
+      # If scale values detected, override suggestions to "none"
+      if (isTRUE(cyto_is_scaled())) {
+        settings$Dist_suggestion <- settings$Transform  # keep current (all "none")
+        showNotification(
+          "Scale values detected: distribution suggestions kept as 'none'. Data is already transformed.",
+          type = "warning", duration = 8
+        )
+      }
+
+      cyto_transform_settings(settings)
+
+      # Count changes
+      included <- settings$Include
+      n_changed <- sum(settings$Transform[included] != settings$Dist_suggestion[included], na.rm = TRUE)
+
+      # Collect multimodal & quality flag info (only if columns exist)
+      has_mm <- "Multimodal" %in% colnames(settings)
+      has_qf <- "Quality_flag" %in% colnames(settings)
+      mm_idx <- if (has_mm) which(included & grepl("^yes", settings$Multimodal)) else integer(0)
+      qf_idx <- if (has_qf) which(included & settings$Quality_flag != "ok" &
+                                  settings$Quality_flag != "") else integer(0)
+
+      output$cytoDistStatus <- renderPrint({
+        cat("✅ Distribution analysis complete!\n")
+        cat("Parameters analyzed:", sum(included), "\n")
+        cat("Suggestions differ from current:", n_changed, "\n")
+        if (has_mm) cat("Multimodal (dip p<0.05):", length(mm_idx), "\n")
+        if (has_qf) cat("Quality-flagged:", length(qf_idx), "\n")
+        cat("\n")
+        if (n_changed > 0) {
+          cat("-- Transform suggestions --\n")
+          changed <- which(included & settings$Transform != settings$Dist_suggestion)
+          for (idx in changed) {
+            cat(settings$Parameter[idx], ": ", settings$Transform[idx],
+                " → ", settings$Dist_suggestion[idx],
+                " (skew=", settings$Skewness[idx],
+                ", neg=", settings$Has_negative[idx],
+                ", range=", settings$Range[idx], ")\n")
+          }
+        }
+        if (length(mm_idx) > 0) {
+          cat("\n-- Multimodal (review biologically) --\n")
+          for (idx in mm_idx) {
+            cat(settings$Parameter[idx], ": ", settings$Multimodal[idx], "\n")
+          }
+        }
+        if (length(qf_idx) > 0) {
+          cat("\n-- Quality flags (review or exclude) --\n")
+          for (idx in qf_idx) {
+            cat(settings$Parameter[idx], ": ", settings$Quality_flag[idx], "\n")
+          }
+        }
+      })
+      showNotification(paste0("Distribution analysis done. ", n_changed, " suggestions differ."),
+                       type = "message")
+    }, error = function(e) {
+      output$cytoDistStatus <- renderPrint({ cat("❌ Error:", e$message) })
+      showNotification(paste("Error:", e$message), type = "error")
+    })
+  })
+
+  # Tab 2: Transform - Apply distribution suggestions
+  observeEvent(input$cytoApplyDistSuggestions, {
+    req(cyto_transform_settings())
+    settings <- cyto_transform_settings()
+    if ("Dist_suggestion" %in% colnames(settings)) {
+      included <- settings$Include
+      settings$Transform[included] <- settings$Dist_suggestion[included]
+      cyto_transform_settings(settings)
+      showNotification("Distribution suggestions applied.", type = "message")
+    }
+  })
+
+  # Tab 2: Transform - Run
+  observeEvent(input$cytoRunTransform, {
+    req(cyto_transform_settings())
+    tryCatch({
+      settings <- cyto_transform_settings()
+      assay_name <- input$cytoAssayName
+
+      # Only transform included parameters (which are in the Seurat object)
+      included_settings <- settings[settings$Include, ]
+      counts_mat <- GetAssayData(seurat_object, assay = assay_name, layer = "counts")
+      transformed <- as.matrix(counts_mat)
+
+      for (i in seq_len(nrow(included_settings))) {
+        param <- included_settings$Parameter[i]
+        method <- included_settings$Transform[i]
+        cofactor <- as.numeric(included_settings$Cofactor[i])
+
+        if (!(param %in% rownames(transformed))) next
+
+        if (method == "arcsinh") {
+          transformed[param, ] <- asinh(transformed[param, ] / cofactor)
+        } else if (method == "log") {
+          transformed[param, ] <- log1p(transformed[param, ])
+        }
+        # "none" -> no change
+      }
+
+      seurat_object <<- SetAssayData(seurat_object, layer = "data", new.data = as(transformed, "dgCMatrix"))
+
+      output$cytoTransformStatus <- renderPrint({
+        cat("✅ Transformation complete!\n\n")
+        for (i in seq_len(nrow(included_settings))) {
+          t <- included_settings$Transform[i]
+          if (t == "arcsinh") t <- paste0("arcsinh(x/", included_settings$Cofactor[i], ")")
+          cat(included_settings$Parameter[i], ": ", t, "\n")
+        }
+        cat("\nProceed to Tab 3: Feature Selection & Scaling")
+      })
+
+      # Update gene/feature selectors (enables 2D density plot etc.)
+      updateGeneSearchFP()
+      updateSelInpColor()
+
+      showNotification("Transform complete. Proceed to Feature Selection.", type = "message")
+    }, error = function(e) {
+      output$cytoTransformStatus <- renderPrint({ cat("❌ Error:", e$message) })
+      showNotification(paste("Error:", e$message), type = "error")
+    })
+  })
+
+  # Tab 3: Feature Selection - Select/Deselect All
+  observeEvent(input$cytoSelectAll, {
+    req(cyto_transform_settings())
+    params <- cyto_transform_settings()$Parameter[cyto_transform_settings()$Include]
+    updateCheckboxGroupInput(session, "cytoFeatures", choices = params, selected = params)
+  })
+
+  observeEvent(input$cytoDeselectAll, {
+    req(cyto_transform_settings())
+    params <- cyto_transform_settings()$Parameter[cyto_transform_settings()$Include]
+    updateCheckboxGroupInput(session, "cytoFeatures", choices = params, selected = character(0))
+  })
+
+  # Tab 3: Feature Selection - Select top N by variability
+  observeEvent(input$cytoSelectTopVar, {
+    req(seurat_object)
+    tryCatch({
+      assay_name <- input$cytoAssayName
+      data_mat <- GetAssayData(seurat_object, assay = assay_name, layer = "data")
+      all_params <- cyto_transform_settings()$Parameter[cyto_transform_settings()$Include]
+      available <- all_params[all_params %in% rownames(data_mat)]
+
+      mat_dense <- as.matrix(data_mat[available, ])
+      metric <- input$cytoVarMetric
+      balance <- isTRUE(input$cytoBalanceCategories)
+      skip_qf <- isTRUE(input$cytoSkipQualityFlagged)
+
+      # Calculate variability metric per feature (on ALL available — flagged
+      # features still get scored so they appear in the plot, just won't be
+      # picked when skip_qf is ON).
+      scores <- if (metric == "dip") {
+        apply(mat_dense, 1, function(x) {
+          x <- x[is.finite(x)]
+          if (length(x) < 10) return(0)
+          if (length(x) > 5000) x <- sample(x, 5000)
+          diptest::dip.test(x)$statistic
+        })
+      } else if (metric == "cv") {
+        feat_mean <- rowMeans(mat_dense)
+        feat_sd <- apply(mat_dense, 1, sd)
+        abs_mean <- abs(feat_mean)
+        ifelse(abs_mean > 1e-10, feat_sd / abs_mean, 0)
+      } else if (metric == "mad") {
+        apply(mat_dense, 1, mad)
+      } else {
+        apply(mat_dense, 1, var)
+      }
+      names(scores) <- available
+
+      # Determine features excluded by Quality_flag (zero_spike, saturated, etc.)
+      settings <- cyto_transform_settings()
+      excluded_by_qf <- character(0)
+      if (skip_qf && "Quality_flag" %in% colnames(settings)) {
+        qf_lookup <- setNames(settings$Quality_flag, settings$Parameter)
+        qf_vals <- qf_lookup[available]
+        bad <- !is.na(qf_vals) & qf_vals != "ok" & qf_vals != ""
+        excluded_by_qf <- available[bad]
+      }
+      selection_pool <- setdiff(available, excluded_by_qf)
+      top_n <- min(input$cytoTopNVar, length(selection_pool))
+
+      if (balance) {
+        # Balanced selection — keep all markers, top-3 scatter, fill rest with morphology by metric.
+        # Quality-flagged features are absent from selection_pool, so a flagged marker
+        # (rare) would be dropped too — set Skip OFF if you need to keep it.
+        cat_lookup <- setNames(settings$Category, settings$Parameter)
+        cats <- cat_lookup[selection_pool]
+
+        is_marker  <- cats == "fluorescence"
+        is_scatter <- cats == "scatter"
+        is_morph   <- grepl("^morphology", cats)
+
+        markers_all <- selection_pool[is_marker]
+        scatter_avail <- selection_pool[is_scatter]
+        morph_avail  <- selection_pool[is_morph]
+        other_avail  <- selection_pool[!(is_marker | is_scatter | is_morph)]
+
+        scatter_top <- if (length(scatter_avail) > 0) {
+          n_scat <- min(3, length(scatter_avail), max(0, top_n - length(markers_all)))
+          if (n_scat > 0) names(sort(scores[scatter_avail], decreasing = TRUE))[seq_len(n_scat)]
+          else character(0)
+        } else character(0)
+
+        remaining <- max(0, top_n - length(markers_all) - length(scatter_top))
+        morph_top <- if (length(morph_avail) > 0 && remaining > 0) {
+          n_m <- min(remaining, length(morph_avail))
+          names(sort(scores[morph_avail], decreasing = TRUE))[seq_len(n_m)]
+        } else character(0)
+
+        used <- length(markers_all) + length(scatter_top) + length(morph_top)
+        other_top <- if (length(other_avail) > 0 && used < top_n) {
+          n_o <- min(top_n - used, length(other_avail))
+          names(sort(scores[other_avail], decreasing = TRUE))[seq_len(n_o)]
+        } else character(0)
+
+        top_features <- unique(c(markers_all, scatter_top, morph_top, other_top))
+      } else {
+        # Global ranking — top N from the (possibly QC-filtered) pool
+        pool_scores <- scores[selection_pool]
+        top_features <- names(sort(pool_scores, decreasing = TRUE))[seq_len(top_n)]
+      }
+
+      scores_sorted <- sort(scores, decreasing = TRUE)
+      updateCheckboxGroupInput(session, "cytoFeatures",
+                               choices = all_params, selected = top_features)
+
+      metric_label <- switch(metric,
+        "dip" = "Dip statistic (multimodality)",
+        "cv"  = "CV (sd/mean)",
+        "mad" = "MAD",
+        "var" = "Variance"
+      )
+
+      output$cytoVariancePlot <- renderPlot({
+        # Three-state colouring: Selected (blue), QC-excluded (red), Not selected (gray)
+        feat_names <- names(scores_sorted)
+        status <- ifelse(feat_names %in% top_features, "Selected",
+                  ifelse(feat_names %in% excluded_by_qf, "QC-excluded", "Not selected"))
+        plot_df <- data.frame(
+          Feature = factor(feat_names, levels = feat_names),
+          Score = scores_sorted,
+          Status = factor(status, levels = c("Selected", "QC-excluded", "Not selected"))
+        )
+        ggplot(plot_df, aes(x = Feature, y = Score, fill = Status)) +
+          geom_col() +
+          scale_fill_manual(values = c("Selected"     = "#3c8dbc",
+                                       "QC-excluded"  = "#d9534f",
+                                       "Not selected" = "#d2d6de")) +
+          theme_minimal() +
+          theme(axis.text.x = element_text(angle = 90, hjust = 1, size = 7),
+                legend.position = "right") +
+          labs(x = NULL, y = metric_label,
+               title = paste0(length(top_features), " features by ", metric_label,
+                              if (balance) " (balanced by category)" else "",
+                              if (skip_qf && length(excluded_by_qf) > 0)
+                                paste0(" — ", length(excluded_by_qf), " QC-excluded")
+                              else ""))
+      })
+
+      mode_bits <- character(0)
+      if (balance) mode_bits <- c(mode_bits, "balanced")
+      if (skip_qf && length(excluded_by_qf) > 0)
+        mode_bits <- c(mode_bits, paste0(length(excluded_by_qf), " QC-excluded"))
+      mode_label <- if (length(mode_bits) > 0) paste0(" (", paste(mode_bits, collapse = ", "), ")") else ""
+      showNotification(paste0(length(top_features), " features selected by ", metric_label, mode_label, "."),
+                       type = "message", duration = 10)
+
+      # --- Distribution histogram for selected features (post-transform values) ---
+      # Faceted small multiples: one panel per selected feature, free x scale.
+      output$cytoSelectedDist <- renderPlot({
+        if (length(top_features) == 0) return(NULL)
+        # Subsample to 5000 events per feature to keep histogram render fast on N=65k+
+        n_events <- ncol(mat_dense)
+        idx <- if (n_events > 5000) sample(n_events, 5000) else seq_len(n_events)
+        sub <- mat_dense[top_features, idx, drop = FALSE]
+
+        long_df <- data.frame(
+          Feature = rep(rownames(sub), each = ncol(sub)),
+          Value   = as.vector(t(sub))
+        )
+        long_df <- long_df[is.finite(long_df$Value), ]
+
+        # Annotate facet labels with Multimodal status (if available)
+        if ("Multimodal" %in% colnames(settings)) {
+          mm_lookup <- setNames(settings$Multimodal, settings$Parameter)
+          labs <- mm_lookup[top_features]
+          panel_labels <- ifelse(grepl("^yes", labs),
+                                 paste0(top_features, " ★multimodal"),
+                                 top_features)
+          names(panel_labels) <- top_features
+          long_df$Feature <- factor(long_df$Feature,
+                                    levels = top_features,
+                                    labels = panel_labels[top_features])
+        } else {
+          long_df$Feature <- factor(long_df$Feature, levels = top_features)
+        }
+
+        ncol_facet <- min(5, max(1, ceiling(sqrt(length(top_features)))))
+        ggplot(long_df, aes(x = Value)) +
+          geom_histogram(bins = 50, fill = "#3c8dbc", colour = NA) +
+          facet_wrap(~ Feature, scales = "free", ncol = ncol_facet) +
+          theme_minimal(base_size = 9) +
+          theme(axis.text.x = element_text(size = 7),
+                axis.text.y = element_text(size = 7),
+                strip.text = element_text(size = 8),
+                panel.spacing = grid::unit(8, "pt")) +
+          labs(x = "Value (post-transform)", y = "Count")
+      })
+    }, error = function(e) {
+      showNotification(paste("Error:", e$message), type = "error")
+    })
+  })
+
+  # Tab 3: Feature Selection - Presets
+  # Helper: select parameters by category from cyto_transform_settings
+  cyto_select_by_category <- function(categories) {
+    req(cyto_transform_settings())
+    settings <- cyto_transform_settings()
+    included <- settings[settings$Include, ]
+    selected <- included$Parameter[included$Category %in% categories]
+    all_params <- included$Parameter
+    updateCheckboxGroupInput(session, "cytoFeatures",
+                             choices = all_params, selected = selected)
+    showNotification(paste0(length(selected), " parameters selected."),
+                     type = "message", duration = 5)
+  }
+
+  observeEvent(input$cytoPresetFluor, {
+    cyto_select_by_category("fluorescence")
+  })
+
+  observeEvent(input$cytoPresetMorphCore, {
+    # Eccentricity, Radial Moment, Short/Long Axis Moment, Size, Diffusivity
+    cyto_select_by_category(c("morphology_bounded", "morphology_moment",
+                               "morphology_intensity", "morphology_diffusivity"))
+  })
+
+  observeEvent(input$cytoPresetMorphScatter, {
+    # Morphology core + scatter (FSC-A, SSC-A, LightLoss-A)
+    cyto_select_by_category(c("morphology_bounded", "morphology_moment",
+                               "morphology_intensity", "morphology_diffusivity",
+                               "scatter"))
+  })
+
+  observeEvent(input$cytoPresetAll, {
+    req(cyto_transform_settings())
+    settings <- cyto_transform_settings()
+    all_params <- settings$Parameter[settings$Include]
+    updateCheckboxGroupInput(session, "cytoFeatures",
+                             choices = all_params, selected = all_params)
+    showNotification(paste0(length(all_params), " parameters selected."),
+                     type = "message", duration = 5)
+  })
+
+  # Tab 3: Feature Selection - Run ScaleData
+  # Map category → block (for block-weighted scaling)
+  #   marker     : fluorescence
+  #   scatter    : scatter (FSC/SSC/LightLoss)
+  #   morphology : morphology_* (intensity, bounded, moment, position, delta, diffusivity)
+  #   other      : everything else
+  cyto_block_of <- function(category) {
+    ifelse(category == "fluorescence", "marker",
+    ifelse(category == "scatter",      "scatter",
+    ifelse(grepl("^morphology", category), "morphology", "other")))
+  }
+
+  observeEvent(input$cytoRunScale, {
+    req(input$cytoFeatures)
+    tryCatch({
+      assay_name        <- input$cytoAssayName
+      selected_features <- input$cytoFeatures
+      method            <- input$cytoScaleMethod   # "standard" | "robust_mad" | "robust_iqr"
+      clip_z            <- as.numeric(input$cytoScaleMax)
+      use_block         <- isTRUE(input$cytoBlockWeight)
+
+      VariableFeatures(seurat_object, assay = assay_name) <<- selected_features
+
+      if (method == "standard") {
+        # --- Seurat ScaleData: mean/SD center+scale, default scale.max clip ---
+        seurat_object <<- ScaleData(seurat_object, assay = assay_name,
+                                    features = selected_features,
+                                    scale.max = clip_z)
+      } else {
+        # --- Robust scaling: compute on data layer, write to scale.data ---
+        data_mat <- as.matrix(GetAssayData(seurat_object, assay = assay_name, layer = "data"))
+        feat_in  <- intersect(selected_features, rownames(data_mat))
+        sub      <- data_mat[feat_in, , drop = FALSE]
+
+        if (method == "robust_mad") {
+          # base::mad() returns 1.4826 * median(|x - median|) — normal-consistent
+          centers <- apply(sub, 1, median, na.rm = TRUE)
+          scales  <- apply(sub, 1, mad,    na.rm = TRUE)
+        } else { # robust_iqr — scikit-learn RobustScaler convention (raw IQR, no /1.349)
+          centers <- apply(sub, 1, median, na.rm = TRUE)
+          scales  <- apply(sub, 1, IQR,    na.rm = TRUE)
+        }
+        # Guard against degenerate features (zero spread)
+        scales[!is.finite(scales) | scales == 0] <- 1
+
+        scaled <- (sub - centers) / scales
+        scaled[scaled >  clip_z] <-  clip_z
+        scaled[scaled < -clip_z] <- -clip_z
+
+        seurat_object <<- SetAssayData(seurat_object, assay = assay_name,
+                                       layer = "scale.data", new.data = scaled)
+      }
+
+      # --- Block weighting (applied AFTER scaling) ---
+      block_summary <- NULL
+      if (use_block) {
+        settings <- cyto_transform_settings()
+        # Match selected_features to categories
+        cat_lookup <- setNames(settings$Category, settings$Parameter)
+        scale_mat  <- as.matrix(GetAssayData(seurat_object, assay = assay_name, layer = "scale.data"))
+        feat_in    <- intersect(selected_features, rownames(scale_mat))
+        blocks     <- cyto_block_of(cat_lookup[feat_in])
+        block_summary <- table(blocks)
+        for (b in unique(blocks)) {
+          fb <- feat_in[blocks == b]
+          if (length(fb) > 0) scale_mat[fb, ] <- scale_mat[fb, ] / sqrt(length(fb))
+        }
+        seurat_object <<- SetAssayData(seurat_object, assay = assay_name,
+                                       layer = "scale.data", new.data = scale_mat)
+      }
+
+      method_label <- switch(method,
+        "standard"   = "Standard z-score (mean / SD)",
+        "robust_mad" = "Robust z-score (median / MAD)",
+        "robust_iqr" = "Robust z-score (median / IQR)")
+
+      output$cytoScaleStatus <- renderPrint({
+        cat("✅ Scaling complete!\n")
+        cat("Method:", method_label, "\n")
+        cat("Clip |z|:", clip_z, "\n")
+        cat("Selected features:", length(selected_features), "\n")
+        if (use_block && !is.null(block_summary)) {
+          cat("\nBlock weighting applied (×1/sqrt(N_block)):\n")
+          for (b in names(block_summary)) cat("  ", b, ":", block_summary[[b]], "features\n")
+        }
+        cat("\n", paste(selected_features, collapse = "\n"), sep = "")
+      })
+
+      output$cytoScaleSummary <- renderPrint({
+        cat("scale.data dimensions:",
+            paste(dim(GetAssayData(seurat_object, assay = assay_name, layer = "scale.data")),
+                  collapse = " x "), "\n")
+        cat("\nProceed to Tab 4: PCA")
+      })
+
+      # Enable clustering and UMAP tabs
+      session$sendCustomMessage("handler_enableTabs",
+        c("sidebarMenu", " CLUSTERING", " UMAP etc", " FEATURE INSPECTION",
+          " MARKERS' IDENTIFICATION", " DEG ANALYSIS", " CLUSTERS' ANNOTATION"))
+
+      showNotification(
+        HTML(paste0(
+          "<b>ScaleData finished — next steps:</b><br><br>",
+          "<b>1. To use PCA:</b><br>",
+          "Go to Tab 4: PCA and run RunPCA.<br>",
+          "Then continue as usual in Clustering / UMAP etc.<br><br>",
+          "<b>2. To skip PCA:</b><br>",
+          "In the Clustering / UMAP etc tabs,<br>",
+          "tick '<b>Use features directly</b>'.<br>",
+          "The calculation then runs directly on scale.data."
+        )),
+        type = "warning", duration = 120)
+    }, error = function(e) {
+      output$cytoScaleStatus <- renderPrint({ cat("❌ Error:", e$message) })
+      showNotification(paste("Error:", e$message), type = "error")
+    })
+  })
+
+  # Tab 4: PCA
+  observeEvent(input$cytoRunPCA, {
+    tryCatch({
+      assay_name <- input$cytoAssayName
+      selected_features <- VariableFeatures(seurat_object, assay = assay_name)
+
+      if (input$cytoRunPCAcheck) {
+        n_pcs <- min(input$cytoNPCs, length(selected_features) - 1)
+        reduction_name <- paste0(assay_name, ".pca")
+
+        # Centred PCA (2026-11-18). Seurat's RunPCA does not centre its input: it assumes scale.data
+        # came from ScaleData (mean 0). The robust z-score written by cytoRunScale has median 0 but not
+        # mean 0, and clipping / block weighting move the mean further, so an uncentred SVD would mix the
+        # mean offset of each feature into the leading PCs. Centre each feature (row) first, then let
+        # Seurat's RunPCA do the decomposition. scale.data itself is left unchanged (distance-based
+        # steps such as UMAP / FlowSOM on features are not affected by a shift).
+        scale_mat <- as.matrix(GetAssayData(seurat_object, assay = assay_name, layer = "scale.data"))
+        feat_in <- intersect(selected_features, rownames(scale_mat))
+        if (length(feat_in) < 3) stop("PCA needs at least 3 scaled features. Run Scaling (Tab 3) first.")
+        n_pcs <- min(n_pcs, length(feat_in) - 1)
+        centred <- scale_mat[feat_in, , drop = FALSE]
+        centred <- centred - rowMeans(centred)
+        seurat_object[[reduction_name]] <<- RunPCA(centred, assay = assay_name,
+                                                   npcs = n_pcs,
+                                                   reduction.key = paste0(assay_name, ".PC_"),
+                                                   verbose = FALSE)
+
+        output$cytoElbowPlot <- renderPlot({
+          ElbowPlot(seurat_object, reduction = reduction_name, ndims = n_pcs)
+        })
+
+        output$cytoPCAStatus <- renderPrint({
+          cat("✅ PCA complete!\n")
+          cat("Reduction name:", reduction_name, "\n")
+          cat("Number of PCs:", n_pcs, "\n")
+          cat("\nNext: in the Clustering tab choose reduction =", reduction_name)
+        })
+
+        # Update reduction choices in existing tabs
+        reductions <- names(seurat_object@reductions)
+        updateSelectInput(session, "utilitiesActiveReduction",
+                         choices = reductions, selected = reduction_name)
+        updateSelectInput(session, "utilitiesActiveReduction2",
+                         choices = reductions, selected = reduction_name)
+
+        # Update clustering/UMAP dimension defaults to match PCA dimensions
+        updatePCs_selection(n_pcs)
+
+        showNotification(paste0("PCA stored as '", reduction_name,
+                               "'. Select it in Clustering/UMAP tabs."), type = "message", duration = 30)
+      } else {
+        output$cytoPCAStatus <- renderPrint({
+          cat("PCA skipped.\n")
+          cat("\nNext: tick 'Use features directly' in the Clustering / UMAP tabs")
+        })
+        output$cytoElbowPlot <- renderPlot({ plot.new() })
+        showNotification("PCA skipped. Use 'Use features directly' in Clustering/UMAP tabs.",
+                        type = "message", duration = 30)
+      }
+
+      output$cytoPCASummary <- renderPrint({
+        cat("Available reductions:", paste(names(seurat_object@reductions), collapse = ", "), "\n")
+        cat("Variable features:", length(VariableFeatures(seurat_object, assay = assay_name)))
+      })
+    }, error = function(e) {
+      output$cytoPCAStatus <- renderPrint({ cat("❌ Error:", e$message) })
+      showNotification(paste("Error:", e$message), type = "error")
+    })
+  })
+
+  # Tab 5: FlowSOM
+  observeEvent(input$flowsomRun, {
+    tryCatch({
+      req(seurat_object)
+      require(FlowSOM)
+      assay_name <- if (!is.null(input$cytoAssayName)) input$cytoAssayName else DefaultAssay(seurat_object)
+
+      showNotification("Running FlowSOM...", type = "message", duration = 5)
+
+      # Input layer selection:
+      #   scale.data: reflects Robust MAD / Block weighting from cytoRunScale (recommended)
+      #   data:       transformed MFI values (compatible with the FlowSOM MFI interpretation, but
+      #               for heavy-tailed markers the internal mean/SD scaling is dominated by outliers)
+      layer_used <- if (!is.null(input$flowsomInputLayer)) input$flowsomInputLayer else "scale.data"
+      data_mat <- tryCatch(
+        GetAssayData(seurat_object, assay = assay_name, layer = layer_used),
+        error = function(e) NULL
+      )
+      # Fall back to data layer if scale.data is empty (user skipped Run Scaling)
+      if (is.null(data_mat) || nrow(data_mat) == 0) {
+        showNotification(paste0(layer_used,
+          " layer is empty. Falling back to the 'data' layer (running Run Scaling in Tab 3 first is recommended)"),
+          type = "warning", duration = 10)
+        data_mat <- GetAssayData(seurat_object, assay = assay_name, layer = "data")
+        layer_used <- "data"
+      }
+
+      # Use VariableFeatures if set, otherwise all features
+      feat <- VariableFeatures(seurat_object, assay = assay_name)
+      if (length(feat) == 0) feat <- rownames(data_mat)
+      feat <- feat[feat %in% rownames(data_mat)]
+      if (length(feat) < 2) stop("Not enough features for FlowSOM. Run Feature Selection first.")
+
+      # Prepare input matrix: cells x features
+      input_mat <- t(as.matrix(data_mat[feat, ]))
+
+      # Run FlowSOM — when scale.data is the input layer it is already z-scored,
+      # so disable FlowSOM's internal scaling (would double-scale).
+      set.seed(input$flowsomSeed)
+      scale_som <- if (layer_used == "scale.data") FALSE else isTRUE(input$flowsomScale)
+      if (isTRUE(input$flowsomAutoK)) {
+        fsom <- FlowSOM::FlowSOM(input_mat,
+                                  colsToUse = 1:ncol(input_mat),
+                                  xdim = input$flowsomXdim,
+                                  ydim = input$flowsomYdim,
+                                  nClus = NULL,
+                                  maxMeta = input$flowsomMaxMeta,
+                                  scale = scale_som,
+                                  seed = input$flowsomSeed)
+        optimal_k <- length(unique(fsom$metaclustering))
+        showNotification(paste0("Optimal K auto-detected: ", optimal_k),
+                         type = "message", duration = 30)
+      } else {
+        fsom <- FlowSOM::FlowSOM(input_mat,
+                                  colsToUse = 1:ncol(input_mat),
+                                  xdim = input$flowsomXdim,
+                                  ydim = input$flowsomYdim,
+                                  nClus = input$flowsomNClusters,
+                                  scale = scale_som,
+                                  seed = input$flowsomSeed)
+        optimal_k <- input$flowsomNClusters
+      }
+
+      # Get metacluster assignments for each cell
+      meta_clusters <- FlowSOM::GetMetaclusters(fsom)
+      seurat_object$flowsom_metacluster <<- factor(meta_clusters)
+
+      # Store FlowSOM object for plotting
+      flowsom_result <<- fsom
+
+      # Update metadata-dependent UI
+      updateUtilitiesReduction()
+
+      # MST plot (backgroundValues must be node-level, not cell-level)
+      output$flowsomTreePlot <- renderPlot({
+        FlowSOM::PlotNumbers(fsom, backgroundValues = fsom$metaclustering)
+      })
+
+      # Compute metacluster medians (shared between heatmap and merge)
+      flowsom_mc_medians <<- {
+        codes <- fsom$map$codes
+        mc_keys <- sort(unique(fsom$metaclustering))
+        medians <- do.call(rbind, lapply(mc_keys, function(k) {
+          nodes_in_mc <- which(fsom$metaclustering == k)
+          node_sizes <- fsom$map$pctgs[nodes_in_mc]
+          if (length(nodes_in_mc) == 1) {
+            codes[nodes_in_mc, ]
+          } else {
+            colSums(codes[nodes_in_mc, ] * node_sizes) / sum(node_sizes)
+          }
+        }))
+        rownames(medians) <- paste0("MC", mc_keys)
+        medians
+      }
+
+      # Metacluster x Marker heatmap with dendrogram cut line
+      output$flowsomHeatmap <- renderPlot({
+        req(flowsom_mc_medians)
+        mc_scaled <- scale(flowsom_mc_medians)
+        mc_scaled[is.nan(mc_scaled)] <- 0
+
+        # Hierarchical clustering on rows
+        row_hc <- hclust(dist(mc_scaled), method = "complete")
+        cut_h <- input$flowsomMergeHeight
+
+        # Update slider max based on dendrogram height
+        max_h <- max(row_hc$height)
+        updateSliderInput(session, "flowsomMergeHeight",
+                          max = round(max_h + 0.5, 1),
+                          value = min(cut_h, max_h))
+
+        # Determine merged cluster assignments
+        merged <- cutree(row_hc, h = cut_h)
+        n_merged <- length(unique(merged))
+
+        # Color annotation for merged clusters
+        merge_colors <- merged
+        names(merge_colors) <- rownames(mc_scaled)
+        anno_row <- data.frame(Merged = factor(merge_colors), row.names = rownames(mc_scaled))
+
+        pheatmap::pheatmap(mc_scaled, cluster_rows = row_hc, cluster_cols = TRUE,
+                           color = colorRampPalette(c("navy", "white", "firebrick3"))(100),
+                           annotation_row = anno_row,
+                           cutree_rows = n_merged,
+                           main = paste0("Metacluster profiles (z-scored) — merge: ", n_merged, " clusters"),
+                           angle_col = 45, fontsize_row = 10, fontsize_col = 8)
+      })
+
+      # Merge info display
+      output$flowsomMergeInfo <- renderPrint({
+        req(flowsom_mc_medians)
+        mc_scaled <- scale(flowsom_mc_medians)
+        mc_scaled[is.nan(mc_scaled)] <- 0
+        row_hc <- hclust(dist(mc_scaled), method = "complete")
+        merged <- cutree(row_hc, h = input$flowsomMergeHeight)
+        cat(length(unique(merged)), "clusters after merge")
+      })
+
+      # Per-marker MST selector
+      marker_names <- colnames(fsom$map$codes)
+      updateSelectInput(session, "flowsomMarkerSelect", choices = marker_names, selected = marker_names[1])
+
+      # Per-marker MST plot
+      output$flowsomMarkerPlot <- renderPlot({
+        req(input$flowsomMarkerSelect, flowsom_result)
+        FlowSOM::PlotMarker(flowsom_result, marker = input$flowsomMarkerSelect)
+      })
+
+      # Star chart on MST
+      output$flowsomStarPlot <- renderPlot({
+        n_markers <- length(fsom$map$colsUsed)
+        if (n_markers <= 12) {
+          FlowSOM::PlotStars(fsom, backgroundValues = fsom$metaclustering)
+        } else {
+          # Too many markers for stars - show top 4 individual marker plots
+          markers_to_show <- fsom$map$colsUsed[1:min(4, n_markers)]
+          plots <- lapply(markers_to_show, function(m) {
+            FlowSOM::PlotMarker(fsom, marker = m)
+          })
+          gridExtra::grid.arrange(grobs = plots, ncol = 2)
+        }
+      })
+
+      # Update identity selectors with new metadata
+      updateUtilitiesReduction()
+      # Update factor-level UI for umapColorBy etc.
+      tryCatch({
+        seurat_object@meta.data[] <<- lapply(seurat_object@meta.data, function(x) {
+          if (length(levels(as.factor(x))) < 50) as.factor(x) else x
+        })
+        tableMeta <- seurat_object@meta.data
+        f <- sapply(tableMeta, is.factor)
+        factors <- colnames(tableMeta[, f])
+        updateSelectInput(session, "umapColorBy", choices = factors, selected = "flowsom_metacluster")
+        updateSelectInput(session, "umapColorBy3D", choices = factors, selected = "flowsom_metacluster")
+        updateSelectInput(session, "barplotVar", choices = factors, selected = "flowsom_metacluster")
+        updateSelectInput(session, "clusterGroupBy", choices = factors, selected = "flowsom_metacluster")
+        updateSelectInput(session, "utilitiesActiveClusters", choices = factors, selected = "flowsom_metacluster")
+        updateSelectInput(session, "utilitiesActiveClusters2", choices = factors, selected = "flowsom_metacluster")
+        updateSelectInput(session, "embedsomColorBy", choices = factors, selected = "flowsom_metacluster")
+      }, error = function(e) { print(paste("UI update error:", e$message)) })
+
+      output$flowsomStatus <- renderPrint({
+        cat("✅ FlowSOM complete!\n")
+        cat("SOM grid:", input$flowsomXdim, "x", input$flowsomYdim,
+            "(", input$flowsomXdim * input$flowsomYdim, "nodes)\n")
+        cat("Metaclusters:", optimal_k,
+            if (isTRUE(input$flowsomAutoK)) "(auto-detected)" else "", "\n")
+        cat("Cells:", length(meta_clusters), "\n")
+        cat("\n'flowsom_metacluster' was added to the metadata.\n")
+        cat("It can be used for colouring in UMAP etc.")
+      })
+
+      output$flowsomSummary <- renderPrint({
+        cat("Metacluster sizes:\n")
+        print(table(meta_clusters))
+      })
+
+      showNotification("FlowSOM complete. 'flowsom_metacluster' added to metadata.",
+                       type = "message", duration = 30)
+
+    }, error = function(e) {
+      output$flowsomStatus <- renderPrint({ cat("❌ Error:", e$message) })
+      showNotification(paste("FlowSOM Error:", e$message), type = "error", duration = 30)
+    })
+  })
+
+  # FlowSOM: Apply merge
+  observeEvent(input$flowsomApplyMerge, {
+    req(flowsom_mc_medians, seurat_object)
+    tryCatch({
+      mc_scaled <- scale(flowsom_mc_medians)
+      mc_scaled[is.nan(mc_scaled)] <- 0
+      row_hc <- hclust(dist(mc_scaled), method = "complete")
+      merged_map <- cutree(row_hc, h = input$flowsomMergeHeight)
+      # merged_map: named vector MC1->1, MC2->1, MC3->2, etc.
+
+      # Map original metacluster labels to merged labels
+      original_mc <- as.character(seurat_object$flowsom_metacluster)
+      merged_labels <- unname(merged_map[paste0("MC", original_mc)])
+      seurat_object$flowsom_merged <<- factor(merged_labels)
+
+      n_merged <- length(unique(merged_labels))
+
+      # Update UI selectors
+      tryCatch({
+        seurat_object@meta.data[] <<- lapply(seurat_object@meta.data, function(x) {
+          if (length(levels(as.factor(x))) < 50) as.factor(x) else x
+        })
+        tableMeta <- seurat_object@meta.data
+        f <- sapply(tableMeta, is.factor)
+        factors <- colnames(tableMeta[, f])
+        updateSelectInput(session, "umapColorBy", choices = factors, selected = "flowsom_merged")
+        updateSelectInput(session, "umapColorBy3D", choices = factors, selected = "flowsom_merged")
+        updateSelectInput(session, "barplotVar", choices = factors, selected = "flowsom_merged")
+        updateSelectInput(session, "clusterGroupBy", choices = factors, selected = "flowsom_merged")
+        updateSelectInput(session, "utilitiesActiveClusters", choices = factors, selected = "flowsom_merged")
+        updateSelectInput(session, "utilitiesActiveClusters2", choices = factors, selected = "flowsom_merged")
+        updateSelectInput(session, "embedsomColorBy", choices = factors, selected = "flowsom_merged")
+      }, error = function(e) { print(paste("UI update error:", e$message)) })
+
+      showNotification(
+        paste0("Merged ", length(merged_map), " metaclusters → ", n_merged,
+               " clusters. 'flowsom_merged' added to metadata."),
+        type = "message", duration = 30)
+    }, error = function(e) {
+      showNotification(paste("Merge error:", e$message), type = "error")
+    })
+  })
+
+  # Tab 6: EmbedSOM
+  embedsom_coords <- reactiveVal(NULL)
+  embedsom_currentPlot <- reactiveVal(NULL)
+
+  observeEvent(input$embedsomRun, {
+    req(flowsom_result, seurat_object)
+    tryCatch({
+      require(EmbedSOM)
+      showNotification("Running EmbedSOM...", type = "message", duration = 5)
+
+      fsom <- flowsom_result
+      assay_name <- if (!is.null(input$cytoAssayName)) input$cytoAssayName else DefaultAssay(seurat_object)
+
+      # Run EmbedSOM using FlowSOM object's internal data (preserves scaling)
+      embed <- EmbedSOM::EmbedSOM(
+        fsom = fsom,
+        smooth = input$embedsomSmooth,
+        adjust = input$embedsomAdjust
+      )
+
+      colnames(embed) <- c("EmbedSOM_1", "EmbedSOM_2")
+      rownames(embed) <- colnames(seurat_object)
+      embedsom_coords(embed)
+
+      # Store as Seurat reduction
+      embed_reduc <- CreateDimReducObject(
+        embeddings = embed,
+        key = "EmbedSOM_",
+        assay = assay_name
+      )
+      seurat_object[["embedsom"]] <<- embed_reduc
+
+      # Update color selector
+      tableMeta <- seurat_object@meta.data
+      f <- sapply(tableMeta, is.factor)
+      factors <- colnames(tableMeta[, f])
+      selected <- if ("flowsom_metacluster" %in% factors) "flowsom_metacluster" else factors[1]
+      updateSelectInput(session, "embedsomColorBy", choices = factors, selected = selected)
+
+      # Update all reduction selectors (both calculate and visualization)
+      all_reductions <- names(seurat_object@reductions)
+      updateSelectInput(session, "utilitiesActiveReduction", choices = all_reductions, selected = "embedsom")
+      updateSelectInput(session, "utilitiesActiveReduction2", choices = all_reductions, selected = "embedsom")
+      updateSelectInput(session, "utilitiesActiveReduction3", choices = all_reductions, selected = "embedsom")
+      # Update Plot reduction selectors (umapType etc.)
+      updateSelectInput(session, "umapType", choices = all_reductions, selected = "embedsom")
+      updateSelectInput(session, "umapType3D", choices = all_reductions, selected = "embedsom")
+      updateSelectInput(session, "findMarkersReductionType", choices = all_reductions, selected = "embedsom")
+      updateSelectInput(session, "deleteReduc", choices = all_reductions, selected = NULL)
+
+      output$embedsomStatus <- renderPrint({
+        cat("✅ EmbedSOM complete!\n")
+        cat("Cells:", nrow(embed), "\n")
+        cat("Smooth:", input$embedsomSmooth, "  Adjust:", input$embedsomAdjust, "\n")
+        cat("\n'embedsom' reduction added to Seurat object.")
+      })
+
+      showNotification("EmbedSOM complete.", type = "message", duration = 10)
+    }, error = function(e) {
+      output$embedsomStatus <- renderPrint({ cat("❌ Error:", e$message) })
+      showNotification(paste("EmbedSOM Error:", e$message), type = "error")
+    })
+  })
+
+  # EmbedSOM plot
+  output$embedsomPlot <- renderPlot({
+    req(embedsom_coords(), input$embedsomColorBy)
+    embed <- embedsom_coords()
+    color_by <- input$embedsomColorBy
+    meta <- seurat_object@meta.data
+
+    df <- data.frame(
+      EmbedSOM_1 = embed[, 1],
+      EmbedSOM_2 = embed[, 2],
+      Group = meta[[color_by]]
+    )
+
+    p <- ggplot(df, aes(x = EmbedSOM_1, y = EmbedSOM_2, color = Group)) +
+      geom_point(size = input$embedsomPtSize, alpha = 0.6) +
+      theme_minimal() +
+      labs(color = color_by) +
+      theme(legend.position = "right",
+            text = element_text(size = 14))
+
+    # Add cluster labels at centroids
+    centroids <- aggregate(cbind(EmbedSOM_1, EmbedSOM_2) ~ Group, data = df, FUN = median)
+    p <- p + geom_text(data = centroids, aes(label = Group),
+                        color = "black", size = 5, fontface = "bold")
+
+    embedsom_currentPlot(p)
+    print(p)
+  }, height = function() { input$embedsomH }, width = function() { input$embedsomW })
+
+  # EmbedSOM downloads
+  output$embedsomDownloadPNG <- downloadHandler(
+    filename = function() { paste0("EmbedSOM_", Sys.Date(), ".png") },
+    content = function(file) {
+      p <- embedsom_currentPlot()
+      req(p)
+      ggsave(file, plot = p, width = input$embedsomW / 100, height = input$embedsomH / 100, dpi = 150)
+    }
+  )
+  output$embedsomDownloadPDF <- downloadHandler(
+    filename = function() { paste0("EmbedSOM_", Sys.Date(), ".pdf") },
+    content = function(file) {
+      p <- embedsom_currentPlot()
+      req(p)
+      ggsave(file, plot = p, width = input$embedsomW / 100, height = input$embedsomH / 100)
+    }
+  )
+
+  #---------------------------------END CYTOMETRY------------------------------------
 
 }

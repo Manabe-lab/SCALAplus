@@ -26,6 +26,8 @@ If you use SCALA+, please cite the original SCALA paper:
 
 - **h5ad (AnnData) / CellBender h5 / qs/qs2** file import
 - **Visium spatial transcriptomics** data import and analysis
+- **Flow and mass cytometry** (CYTOMETRY tab): import of CSV/TSV files exported from FlowJo and similar software (conventional and spectral flow cytometry, CyTOF), arcsinh transformation, parameter selection and scaling, FlowSOM clustering, EmbedSOM embedding; clustering / UMAP / tSNE can run directly on the selected parameters without PCA
+- **opt-SNE** option for tSNE (Belkina et al. 2019)
 - **Sample demultiplexing** (hashDemux, demuxmix, deMULTIplex2)
 - **DropletQC** (emptyDrops)
 - **CellBender remove-background**

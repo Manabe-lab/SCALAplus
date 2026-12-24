@@ -78,7 +78,11 @@ libraries_CRAN <- c(
   "infotheo",
   "philentropy",
   "anticlust",
-  "multimode"
+  "multimode",
+  "EmbedSOM",
+  "diptest",
+  "e1071",
+  "Rtsne"
 )
 for (i in 1:length(libraries_CRAN))
 {
@@ -160,6 +164,7 @@ if("gsdensity" %in% rownames(installed.packages()))
 
 # Step 4: Check and install (if required) libraries from BioConductor through BiocManager
 libraries_bioconductor <- c(
+  "FlowSOM",
   "DirichletMultinomial",
   "TFBSTools",
   "motifmatchr",
