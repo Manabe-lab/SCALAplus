@@ -47,7 +47,7 @@ If you use SCALA+, please cite the original SCALA paper:
 
 ## Rewritten Modules
 
-- **SCENIC / pySCENIC** — fully rewritten gene regulatory network analysis
+- **SCENIC / pySCENIC** — fully rewritten gene regulatory network analysis; optional gene filter for GRN inference (genes detected in > 1% of cells and present in the cisTarget database, on by default) with a list of genes to always keep
 - **NicheNet** — fully rewritten ligand-receptor analysis (v2 databases)
 - **Slingshot** — fully rewritten trajectory analysis
 

@@ -82,7 +82,8 @@ libraries_CRAN <- c(
   "EmbedSOM",
   "diptest",
   "e1071",
-  "Rtsne"
+  "Rtsne",
+  "arrow"
 )
 for (i in 1:length(libraries_CRAN))
 {

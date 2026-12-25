@@ -25004,6 +25004,48 @@ regulonActivity_byCellType_Scaled.seurat_object <- read.csv(paste0(user_dir_pysc
 
 
 # SCENIC
+# Build the expression matrix passed to pySCENIC step 1 (GRN inference).
+# The full matrix temp/expr.tsv is always written and is used by ctx / AUCell.
+# With use_filter = TRUE, GRN inference alone uses temp/expr_grn.tsv, restricted in the same spirit as
+# geneFiltering() of SCENIC (R) to genes that are
+#   (1) detected in more than 1% of the cells (minSamples = ncol * 0.01 in geneFiltering, tested with ">"), and
+#   (2) present in the cisTarget ranking database.
+# The total-count condition of geneFiltering() (minCountsPerGene) assumes raw counts and is not used here,
+# because normalized values are passed.
+# force_genes: genes that are always kept, whichever condition would drop them (one string; separated by commas,
+#   spaces or new lines; case-insensitive). Names that are not in the data are reported and ignored.
+# Returns the path of the GRN matrix as seen from inside the Docker container.
+scenic_prepare_grn_matrix <- function(mat, db_file, use_filter = TRUE, min_cell_frac = 0.01, force_genes = NULL) {
+  write.table(t(as.matrix(mat)), 'temp/expr.tsv', sep='\t', col.names=NA, quote = FALSE)
+  if (!isTRUE(use_filter)) {
+    print(paste("SCENIC gene filter: OFF. Genes passed to GRN inference:", nrow(mat)))
+    return("/data/temp/expr.tsv")
+  }
+  n_cells_detected <- Matrix::rowSums(mat > 0)
+  keep_cells <- n_cells_detected > ncol(mat) * min_cell_frac
+  db_genes <- tryCatch(
+    names(arrow::FeatherReader$create(arrow::ReadableFile$create(db_file))),
+    error = function(e) { print(paste("SCENIC gene filter: could not read gene names from the cisTarget DB:", conditionMessage(e))); NULL })
+  keep_db <- if (is.null(db_genes)) rep(TRUE, nrow(mat)) else rownames(mat) %in% db_genes
+  keep <- keep_cells & keep_db
+  forced_msg <- ""
+  fg <- unique(toupper(unlist(strsplit(paste(as.character(force_genes), collapse = " "), "[,;[:space:]]+"))))
+  fg <- fg[nzchar(fg)]
+  if (length(fg) > 0) {
+    forced <- toupper(rownames(mat)) %in% fg
+    not_found <- fg[!fg %in% toupper(rownames(mat))]
+    forced_msg <- paste0(" + ", sum(forced & !keep), " force-included (", sum(forced), " of ", length(fg), " requested genes found",
+                         if (length(not_found) > 0) paste0("; not in data: ", paste(not_found, collapse = ", ")) else "", ")")
+    keep <- keep | forced
+  }
+  msg <- paste0("SCENIC gene filter: ", nrow(mat), " genes -> ", sum(keep_cells), " detected in > ", min_cell_frac * 100, "% of cells -> ",
+                sum(keep_cells & keep_db), if (is.null(db_genes)) " (cisTarget DB check skipped)" else " also in the cisTarget DB", forced_msg, " = ", sum(keep), " genes")
+  print(msg); try(showNotification(msg, duration = 15), silent = TRUE)
+  if (sum(keep) < 100) stop("Fewer than 100 genes left after the SCENIC gene filter. Turn the filter off or check the data.")
+  write.table(t(as.matrix(mat[keep, , drop = FALSE])), 'temp/expr_grn.tsv', sep='\t', col.names=NA, quote = FALSE)
+  "/data/temp/expr_grn.tsv"
+}
+
 observeEvent(input$Pyscenic1st, {
     tryCatch({
       if (identical(seurat_object, NULL)) session$sendCustomMessage("handler_alert", "Please, upload some data via the DATA INPUT tab first.")
@@ -25036,7 +25078,7 @@ f_motif_path <-  "SCENIC_DB_PATH/hg38/motifs-v10nr_clust-nr.hgnc-m0.001-o0.0.tbl
 #print(run_arboreto)
 
 withProgress(message = 'This may take hours.', value = 0, {
-write.table(t(as.matrix(seurat_object[[DefaultAssay(seurat_object)]]$data)), 'temp/expr.tsv', sep='\t', col.names=NA, quote = FALSE)
+grn_expr_path <- scenic_prepare_grn_matrix(seurat_object[[DefaultAssay(seurat_object)]]$data, strsplit(f_db_names, ' ')[[1]][1], use_filter = input$scenicGeneFilter, force_genes = input$scenicForceGenes)
 incProgress(0.1)
 print('start grc')
 print(Sys.time())
@@ -25071,10 +25113,10 @@ print(paste("Using", workers, "workers and shm-size:", shm_size))
 
 # Run SCENIC grn
 if (input$grnGenomeBuild == "mm10"){
- print(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/mm10/allTFs_mm.txt'))
-  system(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/mm10/allTFs_mm.txt'))
+ print(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv ', grn_expr_path, ' /SCENIC/mm10/allTFs_mm.txt'))
+  system(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv ', grn_expr_path, ' /SCENIC/mm10/allTFs_mm.txt'))
 } else {
-  system(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/hg38/allTFs_hg38.txt'))
+  system(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv ', grn_expr_path, ' /SCENIC/hg38/allTFs_hg38.txt'))
 }
 
 print(Sys.time())
@@ -25271,7 +25313,6 @@ dir.create("scenic")
 dir.create("temp")
 
 withProgress(message = 'This may take hours.', value = 0, {
-write.table(t(as.matrix(seurat_object[[DefaultAssay(seurat_object)]]$data)), 'temp/expr.tsv', sep='\t', col.names=NA, quote = FALSE)
 incProgress(0.1)
 print('start grc')
 print(Sys.time())
@@ -25288,6 +25329,8 @@ f_tfs <- "SCENIC_DB_PATH/hg38/allTFs_hg38.txt"
 f_db_names <- 'SCENIC_DB_PATH/hg38/hg38_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather SCENIC_DB_PATH/hg38/hg38_10kbp_up_10kbp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather SCENIC_DB_PATH/hg38/hg38_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.rankings.feather SCENIC_DB_PATH/hg38/hg38_500bp_up_100bp_down_full_tx_v10_clust.genes_vs_motifs.scores.feather'
 f_motif_path <-  "SCENIC_DB_PATH/hg38/motifs-v10nr_clust-nr.hgnc-m0.001-o0.0.tbl"
 }
+
+grn_expr_path <- scenic_prepare_grn_matrix(seurat_object[[DefaultAssay(seurat_object)]]$data, strsplit(f_db_names, ' ')[[1]][1], use_filter = input$scenicGeneFilter, force_genes = input$scenicForceGenes)
 
 # *** Add dynamic worker count setting ***
 total_cores <- parallel::detectCores()
@@ -25309,10 +25352,10 @@ print(paste("Using", workers, "workers and shm-size:", shm_size))
 
 # Run SCENIC grn
 if (input$grnGenomeBuild == "mm10"){
- print(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/mm10/allTFs_mm.txt'))
-  system(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/mm10/allTFs_mm.txt'))
+ print(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv ', grn_expr_path, ' /SCENIC/mm10/allTFs_mm.txt'))
+  system(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv ', grn_expr_path, ' /SCENIC/mm10/allTFs_mm.txt'))
 } else {
-  system(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv /data/temp/expr.tsv /SCENIC/hg38/allTFs_hg38.txt'))
+  system(paste0('docker run --rm --shm-size="', shm_size, '" -v ./:/data -v SCENIC_DB_PATH:/SCENIC aertslab/pyscenic:0.12.1 pyscenic grn --num_workers ', workers, ' -o /data/temp/adj.tsv ', grn_expr_path, ' /SCENIC/hg38/allTFs_hg38.txt'))
 }
 
 #if (input$grnGenomeBuild == "mm10"){
