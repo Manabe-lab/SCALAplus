@@ -167,6 +167,13 @@ if("COSG" %in% rownames(installed.packages()))
   remotes::install_github("genecell/COSGR", upgrade=c("never"))
 }
 
+if("MACanalyzeR" %in% rownames(installed.packages()))
+{
+  print("MACanalyzeR is installed")
+} else {
+  remotes::install_github("andreeedna/MACanalyzeR", upgrade=c("never"))
+}
+
 # 
 
 # Step 4: Check and install (if required) libraries from BioConductor through BiocManager

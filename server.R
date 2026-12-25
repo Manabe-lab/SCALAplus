@@ -20861,6 +20861,304 @@ output$findMotifsATACExport <- downloadHandler(
     })
   })
 
+  #--------------------MACanalyzeR tab----------------------------------------
+
+  macAnalObj <- reactiveVal(NULL)
+  macAnalCurrentPlot <- reactiveVal(NULL)
+
+  # Create MACanalyzeR object
+  observeEvent(input$macAnalCreate, {
+    tryCatch({
+      req(seurat_object)
+      showModal(modalDialog(div('Creating MACanalyzeR object...', style = 'color:#ffffff; background-color:#222d32;'),
+                            footer = NULL, style = 'font-size:20px; text-align:center;position:absolute;'))
+
+      library(MACanalyzeR)
+
+      org <- if (organism == "mouse") "mm" else "hs"
+      mac <- CreateMacObj(seurat_object, id = input$macAnalPlotBy,
+                          reduction = input$macAnalReduction, org = org)
+      macAnalObj(mac)
+
+      output$macAnalInfo <- renderPrint({
+        cat("MACanalyzeR object created.\n\n")
+        cat("Organism:", org, "\n")
+        cat("Group by:", input$macAnalPlotBy, "\n")
+        cat("Reduction:", input$macAnalReduction, "\n")
+        cat("Cells:", nrow(mac@MetaData), "\n")
+        cat("Genes:", nrow(mac@CountData@NormalizedCount), "\n")
+      })
+
+      updateTabsetPanel(session, "macAnalResultTabs", selected = "Info")
+      showNotification("MACanalyzeR object created. Run analyses.", type = "message", duration = 10)
+    }, error = function(e) {
+      showNotification(paste("Error:", e$message), type = "error", duration = 30)
+    }, finally = { removeModal() })
+  })
+
+  # MacPolarizeR
+  observeEvent(input$macAnalPolarize, {
+    tryCatch({
+      mac <- macAnalObj()
+      req(mac)
+      showModal(modalDialog(div('Running MacPolarizeR...', style = 'color:#ffffff; background-color:#222d32;'),
+                            footer = NULL, style = 'font-size:20px; text-align:center;position:absolute;'))
+
+      library(MACanalyzeR)
+      mac <- MacPolarizeR(mac)
+      macAnalObj(mac)
+
+      # Save polarization to Seurat metadata
+      seurat_object@meta.data$Mac_polarization <<- mac@MetaData$Mac
+      updateSelInpColor()
+      updateMetadata()
+
+      output$macAnalPolarPlot <- renderPlot({
+        p <- MacPlot(mac, plot.by = input$macAnalPlotBy)
+        macAnalCurrentPlot(p)
+        print(p)
+      }, height = input$macAnalPlotH, width = input$macAnalPlotW)
+
+      output$macAnalBarplot <- renderPlot({
+        p <- MacBarplot(mac, plot.by = input$macAnalPlotBy)
+        print(p)
+      }, height = 400, width = input$macAnalPlotW)
+
+      updateTabsetPanel(session, "macAnalResultTabs", selected = "Polarization")
+      showNotification("MacPolarizeR done. 'Mac_polarization' added to metadata.", type = "message", duration = 10)
+    }, error = function(e) {
+      showNotification(paste("Error:", e$message), type = "error", duration = 30)
+    }, finally = { removeModal() })
+  })
+
+  # FoamSpotteR
+  observeEvent(input$macAnalFoam, {
+    tryCatch({
+      mac <- macAnalObj()
+      req(mac)
+      showModal(modalDialog(div('Running FoamSpotteR...', style = 'color:#ffffff; background-color:#222d32;'),
+                            footer = NULL, style = 'font-size:20px; text-align:center;position:absolute;'))
+
+      library(MACanalyzeR)
+      mac <- FoamSpotteR(mac)
+      macAnalObj(mac)
+
+      # Save foam prediction to Seurat metadata
+      seurat_object@meta.data$Foam_prediction <<- mac@MetaData$Foam
+      if ("Foam_prob" %in% colnames(mac@MetaData)) {
+        seurat_object@meta.data$Foam_probability <<- mac@MetaData$Foam_prob
+      }
+      updateSelInpColor()
+      updateMetadata()
+
+      output$macAnalFoamPlot <- renderPlot({
+        p <- MacPlot(mac, plot.by = "Foam")
+        macAnalCurrentPlot(p)
+        print(p)
+      }, height = input$macAnalPlotH, width = input$macAnalPlotW)
+
+      updateTabsetPanel(session, "macAnalResultTabs", selected = "Foam cells")
+      showNotification("FoamSpotteR done. 'Foam_prediction' added to metadata.", type = "message", duration = 10)
+    }, error = function(e) {
+      showNotification(paste("Error:", e$message), type = "error", duration = 30)
+    }, finally = { removeModal() })
+  })
+
+  # PathAnalyzeR
+  observeEvent(input$macAnalPath, {
+    tryCatch({
+      mac <- macAnalObj()
+      req(mac)
+      showModal(modalDialog(div('Running PathAnalyzeR...', style = 'color:#ffffff; background-color:#222d32;'),
+                            footer = NULL, style = 'font-size:20px; text-align:center;position:absolute;'))
+
+      library(MACanalyzeR)
+      mac <- PathAnalyzeR(mac, meta = input$macAnalPlotBy)
+      macAnalObj(mac)
+
+      # Update pathway select
+      plot_by <- input$macAnalPlotBy
+      if (!is.null(mac@PathAnalyzeR[[plot_by]][["SingleCell"]])) {
+        pathway_names <- colnames(mac@PathAnalyzeR[[plot_by]][["SingleCell"]])
+        # Use named vector: display name -> index
+        pathway_choices <- setNames(seq_along(pathway_names), pathway_names)
+        updateSelectInput(session, "macAnalPathwaySelect", choices = pathway_choices, selected = 1)
+        updateSelectInput(session, "macAnalPathCartX", choices = pathway_choices, selected = 1)
+        updateSelectInput(session, "macAnalPathCartY", choices = pathway_choices, selected = min(2, length(pathway_names)))
+        # Update split.by choices
+        split_choices <- c("None" = "none", setNames(colnames(mac@MetaData), colnames(mac@MetaData)))
+        updateSelectInput(session, "macAnalPathCartSplit", choices = split_choices, selected = "none")
+      }
+
+      # Calculate heatmap height based on number of pathways
+      plot_by <- input$macAnalPlotBy
+      dfTotal <- mac@PathAnalyzeR[[plot_by]][["Total"]]
+      n_total <- nrow(dfTotal)
+      n_sig <- sum(dfTotal$pval < 0.05, na.rm = TRUE)
+      heat_h <- max(200, n_sig * 40 + 100)
+
+      updateTabsetPanel(session, "macAnalResultTabs", selected = "Pathway")
+      showNotification("PathAnalyzeR done.", type = "message", duration = 10)
+    }, error = function(e) {
+      showNotification(paste("Error:", e$message), type = "error", duration = 30)
+    }, finally = { removeModal() })
+  })
+
+  # PathHeat: reactive to macAnalObj, macAnalPlotBy, macAnalPathPval, and update button
+  output$macAnalPathHeat <- renderPlot({
+    mac_cur <- macAnalObj()
+    req(mac_cur)
+    req(length(mac_cur@PathAnalyzeR) > 0)
+    input$macAnalPathHeatBtn
+    plot_by_cur <- input$macAnalPlotBy
+    req(mac_cur@PathAnalyzeR[[plot_by_cur]])
+    pval_cutoff <- input$macAnalPathPval
+    dfplot <- mac_cur@PathAnalyzeR[[plot_by_cur]][["Total"]]
+    dfplot <- dfplot[which(dfplot$pval < pval_cutoff), colnames(dfplot) != "pval", drop = FALSE]
+    req(nrow(dfplot) > 0)
+    # Sort rows by which column has max value
+    sort_row <- c()
+    for (i in colnames(dfplot)) {
+      select_row <- which(apply(dfplot, 1, max) == dfplot[, i])
+      tmp <- rownames(dfplot)[select_row][order(dfplot[select_row, i], decreasing = TRUE)]
+      sort_row <- c(sort_row, tmp)
+    }
+    sort_row <- unique(sort_row)
+    dfplot[is.na(dfplot)] <- 1
+    # ggplot2 heatmap
+    df_long <- reshape2::melt(as.matrix(dfplot[sort_row, , drop = FALSE]))
+    colnames(df_long) <- c("Pathway", "Group", "Score")
+    df_long$Pathway <- factor(df_long$Pathway, levels = rev(sort_row))
+    df_long$Group <- factor(df_long$Group, levels = colnames(dfplot))
+    b <- max((max(dfplot) - 1), (1 - min(dfplot)))
+    p <- ggplot(df_long, aes(x = Group, y = Pathway, fill = Score)) +
+      geom_tile(color = "white", linewidth = 0.5) +
+      geom_text(aes(label = round(Score, 2)), size = 3.5) +
+      scale_fill_gradient2(low = "blue", mid = "white", high = "red", midpoint = 1,
+                           limits = c(1 - b, 1 + b)) +
+      theme_minimal() +
+      theme(text = element_text(size = 12),
+            axis.text.x = element_text(angle = 45, hjust = 1, color = "black", size = 11),
+            axis.text.y = element_text(color = "black", size = 11),
+            panel.grid = element_blank()) +
+      labs(x = NULL, y = NULL, fill = "Score")
+    macAnalCurrentPlot(p)
+    print(p)
+  })
+
+  # PathCart 2D density plot
+  observeEvent(input$macAnalPathCartBtn, {
+    tryCatch({
+      mac <- macAnalObj()
+      req(mac, input$macAnalPathCartX, input$macAnalPathCartY)
+      if (length(mac@PathAnalyzeR) == 0) return()
+
+      library(MACanalyzeR)
+      idx_x <- as.integer(input$macAnalPathCartX)
+      idx_y <- as.integer(input$macAnalPathCartY)
+      split_by <- if (input$macAnalPathCartSplit == "none") NULL else input$macAnalPathCartSplit
+
+      output$macAnalPathCartPlot <- renderPlot({
+        p <- PathCart(mac, pathway = c(idx_x, idx_y), plot.by = input$macAnalPlotBy, split.by = split_by)
+        macAnalCurrentPlot(p)
+        print(p)
+      }, height = input$macAnalPlotH, width = input$macAnalPlotW)
+    }, error = function(e) {
+      showNotification(paste("PathCart error:", e$message), type = "error", duration = 15)
+    })
+  })
+
+  # PathViolin (reactive to pathway selection)
+  observeEvent(input$macAnalPathwaySelect, {
+    req(input$macAnalPathwaySelect)
+    mac <- macAnalObj()
+    req(mac)
+    tryCatch({
+      if (length(mac@PathAnalyzeR) == 0) return()
+
+      output$macAnalPathViolin <- renderPlot({
+        p <- PathViolin(mac, pathway = as.integer(input$macAnalPathwaySelect), plot.by = input$macAnalPlotBy)
+        print(p)
+      }, height = 400, width = input$macAnalPlotW)
+    }, error = function(e) {
+      showNotification(paste("PathViolin error:", e$message), type = "error", duration = 15)
+    })
+  })
+
+  # MitoScanneR
+  observeEvent(input$macAnalMito, {
+    tryCatch({
+      mac <- macAnalObj()
+      req(mac)
+      showModal(modalDialog(div('Running MitoScanneR...', style = 'color:#ffffff; background-color:#222d32;'),
+                            footer = NULL, style = 'font-size:20px; text-align:center;position:absolute;'))
+
+      library(MACanalyzeR)
+      mac <- MitoScanneR(mac, meta = input$macAnalPlotBy)
+      macAnalObj(mac)
+
+      output$macAnalMitoBalance <- renderPlot({
+        p <- MitoBalance(mac, plot.by = input$macAnalPlotBy)
+        macAnalCurrentPlot(p)
+        print(p)
+      }, height = input$macAnalPlotH, width = input$macAnalPlotW)
+
+      output$macAnalGliOxBalance <- renderPlot({
+        p <- GliOxBalance(mac, plot.by = input$macAnalPlotBy)
+        print(p)
+      }, height = input$macAnalPlotH, width = input$macAnalPlotW)
+
+      updateTabsetPanel(session, "macAnalResultTabs", selected = "MitoScanneR")
+      showNotification("MitoScanneR done.", type = "message", duration = 10)
+    }, error = function(e) {
+      showNotification(paste("Error:", e$message), type = "error", duration = 30)
+    }, finally = { removeModal() })
+  })
+
+  # macSpectrum
+  observeEvent(input$macAnalSpectrum, {
+    tryCatch({
+      mac <- macAnalObj()
+      req(mac)
+      showModal(modalDialog(div('Running macSpectrum...', style = 'color:#ffffff; background-color:#222d32;'),
+                            footer = NULL, style = 'font-size:20px; text-align:center;position:absolute;'))
+
+      library(MACanalyzeR)
+
+      # macSpectrum: MPI vs AMDI
+      output$macAnalSpectrumPlot <- renderPlot({
+        mac_cur <- macAnalObj()
+        req(mac_cur)
+        p <- macSpectrum(mac_cur, mode = "macspectrum", plot.by = input$macAnalPlotBy)
+        macAnalCurrentPlot(p)
+        print(p)
+      }, height = input$macAnalPlotH, width = input$macAnalPlotW)
+
+      # atheroSpectrum: MPI vs MDFI
+      output$macAnalAtheroPlot <- renderPlot({
+        mac_cur <- macAnalObj()
+        req(mac_cur)
+        p <- macSpectrum(mac_cur, mode = "atherospectrum", plot.by = input$macAnalPlotBy)
+        print(p)
+      }, height = input$macAnalPlotH, width = input$macAnalPlotW)
+
+      updateTabsetPanel(session, "macAnalResultTabs", selected = "macSpectrum")
+      showNotification("macSpectrum done.", type = "message", duration = 10)
+    }, error = function(e) {
+      showNotification(paste("Error:", e$message), type = "error", duration = 30)
+    }, finally = { removeModal() })
+  })
+
+  # Download plot
+  output$macAnalDownloadPlot <- downloadHandler(
+    filename = function() { paste0("MACanalyzeR_", Sys.Date(), ".png") },
+    content = function(file) {
+      p <- macAnalCurrentPlot()
+      req(p)
+      ggsave(file, plot = p, width = input$macAnalPlotW / 100, height = input$macAnalPlotH / 100, dpi = 150)
+    }
+  )
+
   #--------------------trajectory tab----------------------------------------
   observeEvent(input$trajectoryConfirm, {
 
@@ -28191,6 +28489,7 @@ pca_select <- pca_match[length(pca_match)]
     updateSelectInput(session, "umapType3D", choices = reductions_choices, selected = umap_select)  #umapType
     updateSelectInput(session, "deleteReduc", choices = reductions_choices, selected = NULL)  #umapType
     updateSelectInput(session, "lassoReduction", choices = reductions_choices, selected = umap_select)  #Cell Selection
+    updateSelectInput(session, "macAnalReduction", choices = reductions_choices, selected = umap_select)
       }, error = function(e) {
       print(paste("Error :  ", e))
       showNotification(paste("Error :  ", e), type = 'error', duration=200)
@@ -28266,6 +28565,7 @@ pca_select <- pca_match[length(pca_match)]
                 updateSelectInput(session, "bmmDonorKey", choices = factors, selected = "orig.ident")
                 updateSelectInput(session, "heatmapGroupBy", choices = factors, selected = "seurat_clusters")
                 updateSelectInput(session, "lassoColorBy", choices = factors, selected = "seurat_clusters")  #Cell Selection
+                updateSelectInput(session, "macAnalPlotBy", choices = factors, selected = 'seurat_clusters')
                 updateSelectInput(session, "density2D_groupBy", choices = factors, selected = 'seurat_clusters')
                 density2D_split_choices <- c("None" = "none", setNames(factors, factors))
                 updateSelectInput(session, "density2D_splitBy", choices = density2D_split_choices, selected = "none")

@@ -35,6 +35,7 @@ If you use SCALA+, please cite the original SCALA paper:
 - **Velocyto** RNA velocity
 - **scDblFinder** doublet detection
 - **Marker identification**: COSG and scran `findMarkers` added as selectable algorithms
+- **MACanalyzeR** (CLUSTERS' ANNOTATION): macrophage characterization with MacPolarizeR, FoamSpotteR, PathAnalyzeR, MitoScanneR and macSpectrum (Ninni et al. 2025)
 - **DEG analysis** (separate from marker identification)
 - **Gene Set Score** (UCell, GSDensity)
 - **Pseudobulk analysis**

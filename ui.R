@@ -4786,6 +4786,97 @@ box(width = 4, status = "info", solidHeader = TRUE,
                                                    target = "_blank", "BoneMarrowMap GitHub"))
                                     )
                                   )
+                         ),
+
+                         # MACanalyzeR tab
+                         tabPanel("MACanalyzeR",
+                           fluidRow(
+                             box(
+                               width = 3, status = "info", solidHeader = TRUE,
+                               title = "MACanalyzeR",
+                               tags$p("Macrophage characterization: polarization, foam cells, pathway activity, and metabolic balance.",
+                                      style = "font-size: 12px; color: #888;"),
+                               tags$p(tags$a(href = "https://github.com/andreeedna/MACanalyzeR", target = "_blank", "GitHub"),
+                                      " | Ninni et al., ", tags$i("Nat Commun"), " 2025 (",
+                                      tags$a(href = "https://doi.org/10.1038/s41467-025-60295-2", target = "_blank", "doi:10.1038/s41467-025-60295-2"), ")", style = "font-size: 11px;"),
+                               tags$hr(),
+
+                               selectInput("macAnalReduction", "Reduction:", choices = c("umap"), selected = "umap"),
+                               actionButton("macAnalCreate", "1. Create MACanalyzeR object", class = "btn btn-info"),
+                               tags$hr(),
+
+                               tags$h4("Analysis"),
+                               selectInput("macAnalPlotBy", "Group by:", choices = c("seurat_clusters")),
+                               actionButton("macAnalPolarize", "MacPolarizeR", class = "btn btn-warning"),
+                               tags$p("Classify: Inflammatory / Transitional / Healing", style = "font-size: 11px; color: #888; margin: 2px 0;"),
+                               actionButton("macAnalFoam", "FoamSpotteR", class = "btn btn-warning"),
+                               tags$p("Detect foamy macrophages (Random Forest)", style = "font-size: 11px; color: #888; margin: 2px 0;"),
+                               actionButton("macAnalPath", "PathAnalyzeR", class = "btn btn-warning"),
+                               tags$p("Pathway activity scores per cell", style = "font-size: 11px; color: #888; margin: 2px 0;"),
+                               actionButton("macAnalMito", "MitoScanneR", class = "btn btn-warning"),
+                               tags$p("Mitochondrial pathway analysis", style = "font-size: 11px; color: #888; margin: 2px 0;"),
+                               actionButton("macAnalSpectrum", "macSpectrum", class = "btn btn-warning"),
+                               tags$p("MPI/AMDI/MDFI polarization spectrum", style = "font-size: 11px; color: #888; margin: 2px 0;"),
+
+                               tags$hr(),
+                               tags$h4("Visualization"),
+                               numericInput("macAnalPlotW", "Width:", value = 800, min = 400, max = 2000, step = 100),
+                               numericInput("macAnalPlotH", "Height:", value = 600, min = 300, max = 1500, step = 100),
+                               downloadButton("macAnalDownloadPlot", "Download plot")
+                             ),
+                             box(
+                               width = 9, status = "info", solidHeader = TRUE, title = "Results",
+                               tabsetPanel(id = "macAnalResultTabs",
+                                 tabPanel("Polarization",
+                                   plotOutput("macAnalPolarPlot", height = "auto"),
+                                   tags$hr(),
+                                   plotOutput("macAnalBarplot", height = "auto")
+                                 ),
+                                 tabPanel("Foam cells",
+                                   plotOutput("macAnalFoamPlot", height = "auto")
+                                 ),
+                                 tabPanel("Pathway",
+                                   fluidRow(
+                                     column(4, numericInput("macAnalPathPval", "Heatmap p-value cutoff:", value = 1.0, min = 0.001, max = 1.0, step = 0.01)),
+                                     column(4, actionButton("macAnalPathHeatBtn", "Update heatmap", class = "btn btn-primary btn-sm", style = "margin-top: 25px;"))
+                                   ),
+                                   plotOutput("macAnalPathHeat", height = "500px"),
+                                   tags$hr(),
+                                   selectInput("macAnalPathwaySelect", "Select pathway for violin:", choices = NULL),
+                                   plotOutput("macAnalPathViolin", height = "400px"),
+                                   tags$hr(),
+                                   tags$h4("2D Pathway Density Plot (PathCart)"),
+                                   fluidRow(
+                                     column(4, selectInput("macAnalPathCartX", "X-axis pathway:", choices = NULL)),
+                                     column(4, selectInput("macAnalPathCartY", "Y-axis pathway:", choices = NULL)),
+                                     column(4, selectInput("macAnalPathCartSplit", "Split by:", choices = c("None" = "none"), selected = "none"))
+                                   ),
+                                   actionButton("macAnalPathCartBtn", "Plot 2D density", class = "btn btn-primary btn-sm"),
+                                   plotOutput("macAnalPathCartPlot", height = "auto")
+                                 ),
+                                 tabPanel("MitoScanneR",
+                                   plotOutput("macAnalMitoBalance", height = "auto"),
+                                   tags$hr(),
+                                   plotOutput("macAnalGliOxBalance", height = "auto")
+                                 ),
+                                 tabPanel("macSpectrum",
+                                   tags$div(style = "background-color: #f8f9fa; padding: 10px; margin-bottom: 10px; border-radius: 5px; font-size: 12px;",
+                                     tags$b("MPI"), " (Macrophage Polarization Index): M1-M2 polarization degree (-50 to +50). Negative = M1-like, Positive = M2-like.", tags$br(),
+                                     tags$b("AMDI"), " (Activation-based Macrophage Diversity Index): Degree of activation from M0 resting state.", tags$br(),
+                                     tags$b("MDFI"), " (Macrophage-Derived Foam Index): Degree of foam cell differentiation."
+                                   ),
+                                   tags$h4("macSpectrum (MPI vs AMDI)"),
+                                   plotOutput("macAnalSpectrumPlot", height = "auto"),
+                                   tags$hr(),
+                                   tags$h4("atheroSpectrum (MPI vs MDFI)"),
+                                   plotOutput("macAnalAtheroPlot", height = "auto")
+                                 ),
+                                 tabPanel("Info",
+                                   verbatimTextOutput("macAnalInfo")
+                                 )
+                               )
+                             )
+                           )
                          )
               )
       ),
