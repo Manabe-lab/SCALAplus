@@ -14324,7 +14324,10 @@ seurat_object[[input$AassayDelete]] <<- NULL
 
     tryCatch({
       reduc_name <- input$lassoReduction
-      req(reduc_name %in% names(seurat_object@reductions))
+      if (!(reduc_name %in% names(seurat_object@reductions))) {
+        showNotification(paste0("Reduction '", reduc_name, "' not found. Run UMAP first or choose another reduction."), type = "warning", duration = 10)
+        return(invisible(NULL))
+      }
 
       reduc <- seurat_object@reductions[[reduc_name]]@cell.embeddings
       reduc.key <- seurat_object@reductions[[reduc_name]]@key
